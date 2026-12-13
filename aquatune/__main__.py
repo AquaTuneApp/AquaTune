@@ -44,6 +44,7 @@ def parser():
     commands.add_parser("engine", help="run native Spotifast extensions")
     commands.add_parser("ui", help="native client JSON request on stdin")
     commands.add_parser("status", help="show discovered clients and current profile")
+    commands.add_parser("setup", help="connect the built-in Marketplace to Spotify Desktop")
     commands.add_parser("list", help="list packages, hashes and compatibility hints")
     market_cmd = commands.add_parser(
         "marketplace", aliases=["market"], help="find Marketplace repositories and packages"
@@ -144,6 +145,9 @@ def execute(args):
         return respond(store, args)
     if cmd in ("open", None):
         return panel.desktop(store, args)
+    if cmd == "setup":
+        print(clients.setup(store, args.spotify_path))
+        return
     if cmd == "run":
         return panel.run(store, args)
     if cmd == "status":

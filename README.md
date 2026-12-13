@@ -13,26 +13,31 @@ Customize Spotify Desktop and Spotifast with one CLI, an in-player Marketplace a
 
 The [compatibility report](docs/compatibility.md) describes which features have been tested. Some extensions require private Spotify APIs, a browser DOM or permission from another service. Spicy Lyrics playback and full compatibility with the community catalog remain unverified.
 
-## Windows x64
+## Install the preview
 
-Run `AquaTune-Setup-0.1.0-x64.exe`, then open a new PowerShell window and run `aquatune status`. The [Windows guide](docs/windows.md) covers installation, portable use and building from source. The preview includes the CLI, embedded Python, QuickJS and a separate Spotifast build. Install Spotify Desktop separately if you use it.
+Marketplace ships inside AquaTune on both platforms. Quit Spotify Desktop before installing if you want automatic activation. Your original UI is saved before the first change. A running Spotify session stays open and you can finish activation later with `aquatune setup`.
 
-## Linux
+### Windows x64
 
-Use Python 3.10 or later and put `~/.local/bin` on PATH. The first build fetches pinned frontend dependencies.
+Double-click `AquaTune-Setup-0.1.0-x64.exe` or extract the setup ZIP and run `.\Install-AquaTune.ps1` in PowerShell. The [Windows guide](docs/windows.md) covers the installer, portable package and cross-build. Python and QuickJS are bundled.
 
-```sh
-python3 build.py
-./dist/aquatune-0.1.0.pyz --version
-packaging/install.sh
-```
+### Linux x86-64
 
-For the native Spotifast integration install the upstream Rust and system build dependencies, then run the following commands. The installer preserves a different existing user executable. The optional web extension host needs PyGObject, GTK 4 and WebKitGTK 6.
+Run `sh install-aquatune.sh` in the directory containing the generated offline installer. Use `sh install-aquatune.sh --check` to verify the payload first. This preview needs Python 3.10+, glibc 2.39+, ALSA and PipeWire libraries. It installs QuickJS and the adapted player under `~/.local/share/aquatune/desktop`. Existing Spotifast executables stay in place. Open **Spotifast (AquaTune)** from your desktop menu. Put `~/.local/bin` on PATH to use the CLI.
+
+### Build from source on Linux
+
+The first build fetches pinned frontend dependencies. For the full native build, install Spotifast's upstream Rust and system build dependencies.
 
 ```sh
 git clone --depth 1 --branch v0.18.0 https://github.com/crmne/spotifast.git ../spotifast-0.18.0
-packaging/install.sh --spotifast ../spotifast-0.18.0
+python3 build.py
+integrations/spotifast/build.sh ../spotifast-0.18.0
+python3 packaging/linux/build.py
+sh dist/install-aquatune.sh
 ```
+
+The optional web extension host needs PyGObject, GTK 4 and WebKitGTK 6.
 
 ## First launch
 
@@ -40,7 +45,7 @@ Open Spotify Desktop once and quit it fully before applying changes. Use a writa
 
 ```sh
 aquatune status
-aquatune apply spotify
+aquatune setup
 ```
 
 Reopen the player and choose **Marketplace** next to **Home**. Download a package, review its source and choose to apply it or keep browsing. Enabled scripts can access their host environment. Review third-party code before enabling it.

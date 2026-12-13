@@ -15,9 +15,14 @@ from .player import Player
 
 class Extension:
     def __init__(self, store, key, code, state):
-        local = str(Path.home() / ".local/share/aquatune/python")
-        if sys.platform != "win32" and local not in sys.path:
-            sys.path.append(local)
+        if sys.platform != "win32":
+            root = Path.home() / ".local/share/aquatune"
+            if Path(sys.argv[0]).resolve() == (root / "desktop/aquatune").resolve():
+                bundled = str(root / "desktop/python")
+                if bundled not in sys.path:
+                    sys.path.insert(0, bundled)
+            elif str(root / "python") not in sys.path:
+                sys.path.append(str(root / "python"))
         import quickjs
 
         self.memory = store.root / "storage" / (digest(key.encode()) + ".json")

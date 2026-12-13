@@ -4,18 +4,19 @@ This local preview targets 64-bit Windows 10 and 11. It includes the AquaTune CL
 
 ## Install
 
-1. Close any running copy of the AquaTune Spotifast build before installing or upgrading. Double-click `AquaTune-Setup-0.1.0-x64.exe`. This development build is unsigned. Only run a build you trust.
-2. If you use Spotify Desktop, launch it once, quit it fully and select **Apply AquaTune to Spotify Desktop now** in the installer. The CLI saves the original interface automatically. Leave this unchecked to set up Spotify later.
-3. Open a new PowerShell window and run `aquatune status`. The installer adds the application directory to your user PATH. You can also use **Start → AquaTune → AquaTune CLI**.
-4. For Spotifast, use **Start → AquaTune → Spotifast**. Open **Marketplace** beside **Home**. To apply a shared color palette, quit Spotifast including its tray icon after the first launch, then run `aquatune apply spotifast`.
+Quit Spotify and any previously installed AquaTune Spotifast build. Double-click `AquaTune-Setup-0.1.0-x64.exe`. The installer stores the original Spotify interface and applies AquaTune with Marketplace to a detected, closed installation. This private build is unsigned. Run only a package you trust.
 
-For a silent per-user install run this from the directory containing the installer.
+For PowerShell, extract `AquaTune-Setup-0.1.0-x64.zip` and keep both files together. From the extracted directory run the following command.
 
 ```powershell
-Start-Process .\AquaTune-Setup-0.1.0-x64.exe -ArgumentList /S -Wait
+.\Install-AquaTune.ps1
 ```
 
-A silent install leaves Spotify unchanged. To enable the Spotify integration later, close Spotify, run `aquatune apply spotify` and reopen Spotify. Use a writable desktop installation. Microsoft Store packages and managed devices are unverified. To specify a different writable location, run `aquatune --spotify-path "D:\Apps\Spotify" apply spotify`.
+The script verifies the companion installer against its SHA-256 digest, installs it for your user and updates PATH in the current PowerShell session. Use `.\Install-AquaTune.ps1 -CheckOnly` to check the file without installing it. If local policy restricts scripts, use the EXE directly. Both methods install the same components.
+
+- Open **Start → AquaTune → Spotifast** and choose **Marketplace** beside **Home**. To select the shared color palette, quit Spotifast including the tray icon after first launch and run `aquatune apply spotifast`.
+- If Spotify was missing or running, launch it once, quit it fully and run `aquatune setup`. Use a writable desktop installation. Microsoft Store packages and managed devices are unverified. For a custom location run `aquatune --spotify-path "D:\Apps\Spotify" setup`.
+- For silent per-user setup without PowerShell use `AquaTune-Setup-0.1.0-x64.exe /S`. Open a new terminal afterward or use **Start → AquaTune → AquaTune CLI**.
 
 ## Try the CLI
 
@@ -32,7 +33,7 @@ The last command uses a demo track at 35 seconds and should seek to 25 seconds. 
 
 ## Files and removal
 
-- The installer writes to `%LOCALAPPDATA%\Programs\AquaTune`. The portable ZIP also works without an installer. Extract the entire folder and run `.\aquatune.exe status` there. Both variants use the same per-user profile.
+- The installer writes to `%LOCALAPPDATA%\Programs\AquaTune`. The portable `AquaTune-0.1.0-windows-x64.zip` also works without an installer. Extract the entire folder and run `.\aquatune.exe status` there. Both variants use the same per-user profile.
 - AquaTune stores packages and backups in `%APPDATA%\aquatune`. Spotifast normally stores its own settings in `%APPDATA%\paolino\spotifast\config`. For a separate portable player, pass `--spotifast-config` with its `spotifast-data\config` directory.
 - To remove client changes, close the players and run `aquatune restore spotify` or `aquatune restore spotifast` for the clients you modified. Then uninstall AquaTune from Windows Settings. Uninstalling preserves the profile and backups.
 - The optional GTK web extension host is Linux-only. Windows uses the native engine for supported Spotifast plugins. MilkDrop and Soloist visualizers are omitted from this cross-build. Real Windows playback still needs verification.

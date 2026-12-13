@@ -110,6 +110,19 @@ def main():
             ],
             check=True,
         )
+    setup = DIST / f"AquaTune-Setup-{VERSION}-x64.exe"
+    script = DIST / "Install-AquaTune.ps1"
+    text = (HERE / script.name).read_text(encoding="utf-8")
+    script.write_text(
+        text.replace("@VERSION@", VERSION).replace(
+            "@SHA256@", hashlib.sha256(setup.read_bytes()).hexdigest()
+        ),
+        encoding="ascii",
+        newline="\r\n",
+    )
+    with ZipFile(setup.with_suffix(".zip"), "w") as bundle:
+        for entry in (script, setup):
+            bundle.write(entry, entry.name)
 
 
 if __name__ == "__main__":

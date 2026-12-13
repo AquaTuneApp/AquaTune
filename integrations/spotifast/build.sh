@@ -39,4 +39,5 @@ else
 fi
 install -m755 "$binary" "$root/dist/$name"
 install -m644 LICENSE "$root/dist/LICENSE.spotifast"
+install -m644 packaging/icons/spotifast.svg "$root/dist/spotifast.svg"
 printf 'Built %s\n' "$root/dist/$name"

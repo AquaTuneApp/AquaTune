@@ -42,3 +42,4 @@ PY
     fi
 fi
 "$bin/aquatune" status
+"$bin/aquatune" setup || echo 'Check Spotify and retry with aquatune setup.' >&2

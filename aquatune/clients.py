@@ -15,6 +15,10 @@ from .core import Error, config_dir, digest, encode, read_json, resource, write
 
 
 def fast_binary():
+    if sys.platform == "linux" and Path(sys.argv[0]).name == "aquatune":
+        sibling = Path(sys.argv[0]).resolve().with_name("spotifast")
+        if sibling.is_file() and os.access(sibling, os.X_OK):
+            return str(sibling)
     if sys.platform == "win32":
         binary = Path(sys.executable).with_name("spotifast.exe")
         if binary.is_file():
@@ -117,23 +121,36 @@ def replace_files(root, changes):
         raise
 
 
-def check_fast_running(path):
-    if path.resolve() != fast_config().resolve():
-        return
+def running(name):
     if sys.platform == "win32":
-        from .windows import running
+        from .windows import running as windows_running
 
-        if running(fast_name()):
-            raise Error("Quit Spotifast (including its tray icon) before changing theme selection")
-        return
+        return windows_running(name)
     if sys.platform != "linux" or not Path("/proc").is_dir():
-        return
+        return False
     for proc in Path("/proc").glob("[0-9]*/comm"):
         try:
-            if proc.stat().st_uid == os.getuid() and proc.read_text().strip() == "spotifast":
-                raise Error("Quit Spotifast (including its tray icon) before changing theme selection")
+            if proc.stat().st_uid == os.getuid() and proc.read_text(errors="replace").strip() == name:
+                return True
         except OSError:
             pass
+    return False
+
+
+def check_fast_running(path):
+    if path.resolve() == fast_config().resolve() and running(fast_name()):
+        raise Error("Quit Spotifast (including its tray icon) before changing theme selection")
+
+
+def setup(store, explicit=None):
+    """Activate the bundled Marketplace without terminating a running player."""
+    path = spotify_root(explicit)
+    if not path:
+        return "Spotify not found. After its first launch, quit it and run aquatune setup."
+    if running("Spotify.exe" if sys.platform == "win32" else "spotify"):
+        return "Spotify is open. Quit it and run aquatune setup."
+    spotify(store, path, "apply")
+    return "Spotify is ready. Open Marketplace beside Home."
 
 
 def fast(store, path, action):
@@ -277,11 +294,8 @@ def pack(data, files):
 def spotify(store, path, action, *, refresh=False):
     if not path:
         raise Error("Spotify Desktop not found. Pass --spotify-path /path/to/spotify")
-    if sys.platform == "win32" and action != "backup":
-        from .windows import running
-
-        if running("Spotify.exe"):
-            raise Error("Quit Spotify (including its tray icon) before changing its interface")
+    if sys.platform == "win32" and action != "backup" and running("Spotify.exe"):
+        raise Error("Quit Spotify (including its tray icon) before changing its interface")
     apps = path if path.name == "Apps" else path / "Apps"
     folder = apps / "xpui"
     unpacked = (folder / "index.html").is_file()

@@ -195,6 +195,23 @@ class Project(unittest.TestCase):
         with self.assertRaises(Error):
             clients.fast(self.store, self.fast, "restore")
 
+    def test_install_includes_marketplace_and_respects_running_client(self):
+        path = self.apps / "xpui.spa"
+        with ZipFile(path, "w") as z:
+            z.writestr("index.html", "<body>player</body>")
+        original = path.read_bytes()
+        with patch.object(clients, "running", return_value=True):
+            self.assertIn("Quit", clients.setup(self.store, self.apps))
+        self.assertEqual(original, path.read_bytes())
+        with patch.object(clients, "running", return_value=False):
+            self.assertIn("ready", clients.setup(self.store, self.apps))
+            clients.setup(self.store, self.apps)
+        with ZipFile(path) as z:
+            self.assertEqual(z.read("index.html").count(clients.MARKER), 1)
+            self.assertIn(b"aquatune-marketplace", z.read("aquatune.js"))
+        clients.spotify(self.store, self.apps, "restore")
+        self.assertEqual(original, path.read_bytes())
+
     def test_spotify_archive(self):
         self.local().save(self.store, enable=True)
         path = self.apps / "xpui.spa"
