@@ -27,26 +27,44 @@ window.AquaTuneBrowser = function (version, hostVersion) {
   }
   api.Events = {platformLoaded: loaded(api.Platform)};
   const subscribers = new Set();
-  const currentLocation = () => ({pathname: location.pathname, search: location.search, hash: location.hash});
-  const notify = action => {
-    for (const cb of [...subscribers]) cb(api.Platform.History.location, action);
-  };
-  function navigate(path, replace = false) {
-    const target = new URL(typeof path === "string" ? path : path.pathname, location.href);
-    if (target.origin !== location.origin) throw Error("Expected an in-app location");
-    api.Platform.History.location = {pathname: target.pathname, search: target.search, hash: target.hash};
+  const currentLocation = () => history.state?.aquatuneLocation ||
+    {pathname:location.pathname, search:location.search, hash:location.hash, state:null, key:"initial"};
+  let lastURL = location.href;
+  function notify(action) {
+    lastURL = location.href;
+    const current = currentLocation();
+    Object.assign(api.Platform.History, {location:current, action});
+    for (const cb of [...subscribers]) {
+      try { cb({...current, location:current, action}, action); }
+      catch (error) { api.showNotification(error.message, true); }
+    }
+  }
+  function navigate(path, data, replace = false) {
+    const request = typeof path === "string" ? {pathname:path} : path;
+    const target = new URL(request.pathname ?? location.pathname, location.href);
+    if (target.origin !== location.origin || target.protocol !== location.protocol || target.username || target.password)
+      throw Error("Expected an in-app location");
+    if (request.search !== undefined) target.search = request.search;
+    if (request.hash !== undefined) target.hash = request.hash;
+    const entry = {pathname:target.pathname, search:target.search, hash:target.hash,
+      state:request.state ?? data ?? null, key:crypto.randomUUID()};
+    const state = {...history.state, aquatuneLocation:entry};
+    delete state.aquatuneMarketplace;
+    // Keep the native web host on its single permitted document.
+    const url = window.AquaTune.client === "spotify" ? target.href : location.href;
+    history[replace ? "replaceState" : "pushState"](state, "", url);
     notify(replace ? "REPLACE" : "PUSH");
   }
   api.Platform.History = {
-    location: currentLocation(),
+    location: currentLocation(), action:"POP",
     listen(fn) { subscribers.add(fn); return () => subscribers.delete(fn); },
-    push: path => navigate(path), replace: path => navigate(path, true),
-    goBack: () => history.back(), goForward: () => history.forward()
+    push: (path, state) => navigate(path, state), replace: (path, state) => navigate(path, state, true),
+    go: delta => history.go(delta), goBack: () => history.back(), goForward: () => history.forward()
   };
-  window.addEventListener("popstate", () => {
-    api.Platform.History.location = currentLocation();
-    notify("POP");
-  });
+  window.addEventListener("popstate", () => notify("POP"));
+  if (window.AquaTune.client === "spotify") setInterval(() => {
+    if (lastURL !== location.href) notify("PUSH");
+  }, 400);
   // Public, CORS-enabled endpoints only. Never attach cookies or session tokens.
   async function request(method, url, body) {
     const target = new URL(url);

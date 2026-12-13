@@ -84,6 +84,8 @@ window.AquaTuneCatalog = (() => {
       const catalog = await listing(input.repo,input.revision);
       entry = catalog.entries.find(e => e.name === input.name);
       check(entry,"Package unavailable");
+      if ("aquatune" in entry)
+        check(entry.aquatune?.api === window.AquaTune.apiVersion, "Unsupported AquaTune API");
       revision = entry.branch ? await pin(input.repo,entry.branch) : catalog.revision;
       for (const k of entry.kind === "theme" ? ["schemes","usercss"] : ["main"]) {
         if (!entry[k]) continue;
@@ -104,6 +106,7 @@ window.AquaTuneCatalog = (() => {
     const ticket = token();
     const data = read();
     const meta = {kind:entry.kind, name:entry.name, files, notes, source, revision, enabled:false};
+    if ("aquatune" in entry) meta.aquatune = {api:entry.aquatune.api};
     meta.module = /\.mjs$/i.test(entry.main);
     if (content.schemes) meta.schemes = Object.keys(parseThemes(content.schemes));
     data.downloads ||= {};

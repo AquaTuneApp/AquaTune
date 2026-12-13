@@ -9,7 +9,8 @@ window.startExtension = (item, version, initial, palette) => {
   find("name").textContent = item.name;
   find("notice").textContent = item.notes.join(" ");
   const send = (action, value) => window.webkit.messageHandlers.player.postMessage(JSON.stringify({action, value}));
-  const update = AquaTuneBridge({root:find("controls"), storage:localStorage, initial, send});
+  const update = AquaTuneBridge({root:find("controls"), storage:localStorage, initial, send,
+    client:"spotifast", mode:"web"});
   AquaTuneBrowser(version);
   find("play").onclick = () => Spicetify.Player.togglePlay();
   window.updatePlayer = state => {

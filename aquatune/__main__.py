@@ -22,6 +22,11 @@ def parser():
     create = commands.add_parser("create", help="scaffold a new plugin or theme")
     create.add_argument("kind", choices=["extension", "theme"])
     create.add_argument("directory", type=Path)
+    create.add_argument("--api", choices=["aquatune", "spicetify"], help="extension template")
+    test = commands.add_parser("test", help="run a trusted local plugin with a simulated player")
+    test.add_argument("directory", type=Path, nargs="?", default=Path("."))
+    test.add_argument("--press", type=int, metavar="N", help="press action N (starting at 1)")
+    commands.add_parser("tutorial", help="read the offline plugin tutorial for both players")
     for task in ("check", "pack"):
         command = commands.add_parser(task, help=task + " a local Marketplace project")
         command.add_argument("directory", type=Path, nargs="?", default=Path("."))
@@ -113,11 +118,15 @@ def migrate(store, root):
 def execute(args):
     store = Store(args.home)
     cmd = args.command
-    if cmd in ("create", "check", "pack"):
+    if cmd in ("create", "check", "pack", "test", "tutorial"):
         from . import develop
 
+        if cmd == "tutorial":
+            return develop.tutorial()
         if cmd == "create":
-            return develop.create(args.kind, args.directory)
+            return develop.create(args.kind, args.directory, args.api)
+        if cmd == "test":
+            return develop.test_plugin(args.directory, args.press)
         return develop.check(args.directory, cmd == "pack")
     if cmd == "web":
         from . import webhost

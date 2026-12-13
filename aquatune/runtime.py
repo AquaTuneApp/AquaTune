@@ -14,6 +14,7 @@ def browser():
         libs = ""
     return "\n".join(
         (
+            resource("sdk.js"),
             resource("bridge.js"),
             "(() => { const vendor = {}; (function(self, module, exports, define) {",
             libs,

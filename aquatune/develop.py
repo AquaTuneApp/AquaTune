@@ -2,12 +2,15 @@
 """Create, check and package extension and theme projects."""
 
 import json
+from importlib.resources import files
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from . import market, themes
-from .core import Error, encode, identifier, write
+from .core import Error, Store, encode, identifier, resource, write
 
-SCRIPT = """(() => {
+CLASSIC = """(() => {
   function start() {
     if (!window.Spicetify?.Player || !window.Spicetify?.Playbar) {
       setTimeout(start, 300);
@@ -24,8 +27,18 @@ SCRIPT = """(() => {
 """
 
 
-def create(kind, target):
+def tutorial():
+    try:
+        text = files("aquatune").joinpath("tutorial.md").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = (Path(__file__).parents[1] / "docs/plugin-tutorial.md").read_text(encoding="utf-8")
+    print(text, end="")
+
+
+def create(kind, target, api=None):
     root = target.expanduser()
+    if kind != "extension" and api:
+        raise Error("--api is for extensions only")
     if root.exists():
         raise Error(f"Choose a new project directory. {root} already exists")
     key = identifier(root.name)
@@ -37,7 +50,14 @@ def create(kind, target):
     }
     if kind == "extension":
         manifest["main"] = key + ".js"
-        files = {manifest["main"]: SCRIPT}
+        if api == "spicetify":
+            files = {manifest["main"]: CLASSIC}
+        else:
+            manifest["aquatune"] = {"api": 1}
+            files = {
+                manifest["main"]: resource("starter.js").replace("__PLUGIN_ID__", key),
+                "aquatune.d.ts": resource("aquatune.d.ts"),
+            }
     else:
         manifest.update(schemes="color.ini", usercss="user.css")
         ini = []
@@ -50,6 +70,14 @@ def create(kind, target):
             "user.css": '[data-testid="tracklist-row"] { border-radius: 14px; }\n',
         }
     files["README.md"] = f"# {root.name}\n\nEdit the manifest and replace the preview before sharing.\n"
+    if "aquatune" in manifest:
+        files["README.md"] = (
+            f"# {root.name}\n\nRewind ten seconds in Spotify and Spotifast with AquaTune API v1.\n\n"
+            "Run these commands inside the project directory with AquaTune and QuickJS-NG installed.\n"
+            "Read the offline guide with `aquatune tutorial`.\n\n"
+            "```sh\naquatune check .\naquatune test . --press 1\naquatune pack .\n```\n\n"
+            "The demo starts at 35 seconds. Expect a seek-to command with value 25.\n"
+        )
     files["preview.svg"] = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270">'
         '<rect width="480" height="270" fill="#0a1819"/>'
@@ -83,3 +111,47 @@ def check(root, pack=False):
             for name, data in sorted(contents.items()):
                 archive.writestr(name, data)
         print(target)
+
+
+def test_plugin(root, press=None):
+    """Exercise a trusted script without touching client processes or the shared profile."""
+    from .engine import Extension
+    from .player import command
+
+    pkg = market.install_source(str(root.expanduser().resolve()))
+    if pkg.meta["kind"] != "extension" or pkg.meta.get("web"):
+        raise Error("Expected a standalone .js extension for the native engine")
+    state = {
+        "title": "Demo",
+        "artist": "AquaTune",
+        "uri": "spotify:track:demo",
+        "playing": True,
+        "duration": 180000,
+        "position": 35000,
+        "volume": 0.5,
+    }
+    with TemporaryDirectory() as temp:
+        try:
+            script = pkg.files["main"].decode("utf-8-sig")
+            plugin = Extension(Store(Path(temp)), "demo", script, {})
+            first = plugin.step(state)
+            if first.get("errors"):
+                raise Error("Plugin test failed: " + first["errors"][0])
+            if press is not None:
+                if not 1 <= press <= len(first["labels"]):
+                    raise Error(f"Button {press} unavailable. Actions: {first['labels']}")
+                result = plugin.step(state, press - 1)
+                if result.get("errors"):
+                    raise Error("Plugin test failed: " + result["errors"][0])
+                result["commands"] = first["commands"] + result["commands"]
+            else:
+                result = first
+            for action in result["commands"]:
+                command(action["action"], action.get("value"))
+        except ImportError:
+            raise Error("This test requires quickjs-ng==0.18.0.2") from None
+        except Error:
+            raise
+        except Exception as exc:
+            raise Error(f"Plugin test failed: {exc}") from None
+    print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -31,6 +31,9 @@ must be original. Keep the Spicetify implementation, client assets, third-party 
   [commands](https://spicetify.app/docs/cli/commands),
   [theme format](https://spicetify.app/docs/development/themes),
   [extension API](https://spicetify.app/docs/development/api-wrapper/),
+  [playbar controls](https://spicetify.app/docs/development/api-wrapper/classes/playbar/),
+  [topbar controls](https://spicetify.app/docs/development/api-wrapper/classes/topbar/),
+  [keyboard](https://spicetify.app/docs/development/api-wrapper/methods/keyboard/),
   [player API](https://spicetify.app/docs/development/api-wrapper/methods/player).
 - [Marketplace publishing contract](https://github.com/spicetify/marketplace/wiki/Publishing-to-Marketplace)
   for topics, field names, relative paths, arrays and branches.

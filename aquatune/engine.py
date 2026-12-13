@@ -22,6 +22,7 @@ class Extension:
         self.ctx.set_max_stack_size(512 * 1024)
         self.ctx.set_time_limit(0.25)
         self.ctx.eval("globalThis.window=globalThis;")
+        self.ctx.eval(resource("sdk.js"))
         self.ctx.eval(resource("bridge.js"))
         self.ctx.set("initialStorage", self.ctx.parse_json(json.dumps(read_json(self.memory, {}))))
         self.ctx.set("initialPlayer", self.ctx.parse_json(json.dumps(state)))

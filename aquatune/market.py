@@ -207,6 +207,11 @@ class Package:
 
 def collect(entry, source, revision, read):
     notes = []
+    if "aquatune" in entry:
+        spec = entry["aquatune"]
+        version = spec.get("api") if isinstance(spec, dict) else None
+        if type(version) is not int or version != 1:
+            raise Error("Unsupported AquaTune API. This build supports aquatune.api = 1")
     if entry["kind"] == "extension":
         paths = {"main": entry["main"]}
     else:
@@ -248,6 +253,8 @@ def collect(entry, source, revision, read):
         "notes": notes,
         "files": {k: digest(v) for k, v in blobs.items()},
     }
+    if "aquatune" in entry:
+        meta["aquatune"] = {"api": 1}
     if entry["kind"] == "extension" and entry["main"].lower().endswith(".mjs"):
         meta["module"] = True
         notes.append("ES module. Requires a browser environment.")

@@ -18,7 +18,7 @@
       clear() { values.clear(); changed(); }
     };
     Object.defineProperty(window, "localStorage", {value: storage});
-    update = window.AquaTuneBridge({storage, initial: state, theme,
+    update = window.AquaTuneBridge({storage, initial: state, theme, client:"spotifast", mode:"panel",
       root: document.getElementById("controls"),
       send: (action, value) => post({type: "control", action, value})});
     window.addEventListener("error", e => post({type: "failure", message: e.message}));

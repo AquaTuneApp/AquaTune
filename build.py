@@ -17,6 +17,7 @@ def build(directory):
     app = directory / f"aquatune-{__version__}.pyz"
     data = {"__main__.py": b"from aquatune.__main__ import main\nraise SystemExit(main())\n"}
     data.update(libraries(ROOT / "build" / "vendor"))
+    data["aquatune/tutorial.md"] = (ROOT / "docs/plugin-tutorial.md").read_bytes()
     paths = [
         ROOT / "LICENSE",
         ROOT / "README.md",
@@ -26,7 +27,7 @@ def build(directory):
         *ROOT.glob("examples/*.js"),
     ]
     for path in sorted(paths):
-        if path.is_file() and path.suffix in ("", ".md", ".py", ".html", ".css", ".js"):
+        if path.is_file() and path.suffix in ("", ".md", ".py", ".html", ".css", ".js", ".ts"):
             data[path.relative_to(ROOT).as_posix()] = path.read_bytes()
     with app.open("wb") as fh:
         fh.write(b"#!/usr/bin/env python3\n")

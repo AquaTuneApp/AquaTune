@@ -61,7 +61,10 @@ const localStorage = {getItem:k=>memory.get(String(k))??null,
   removeItem(k){ memory.delete(String(k)); dirty=true; },
   clear(){ memory.clear(); dirty=true; }};
 Object.assign(globalThis,{setInterval,setTimeout,clearInterval,clearTimeout,localStorage});
+const errors = [];
 const update = AquaTuneBridge({initial:initialPlayer,root:document.body,storage:localStorage,
+  onError:message => { if (errors.length < 8) errors.push(message.slice(0,240)); },
+  client:"spotifast", mode:"native",
   send:(action,value)=>output.push({action,value})});
 let controls=[];
 function step(state,selection) {
@@ -94,6 +97,7 @@ function step(state,selection) {
   }
   const result = {commands:output.splice(0,output.length).slice(0,8),labels:labels.slice(0,64),
     note:notes.join(" · ").slice(0,320)};
+  if (errors.length) result.errors = errors.splice(0);
   if (dirty) { result.storage=Object.fromEntries(memory); dirty=false; }
   return JSON.stringify(result);
 }

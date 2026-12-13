@@ -7,52 +7,85 @@
   catalog.id = "aquatune-marketplace";
   catalog.textContent = "Marketplace";
   catalog.title = "AquaTune Marketplace";
-// Mount only in the client's content area. Keep transport, title bar and library live.
-  let page, host, frame;
+  // Marketplace and plugin pages share the same in-client navigation.
+  let page, host, frame, activePage, unmount;
+  const extensions = new Map();
   const region = () => [".Root__main-view", '[data-testid="main-view-container"]', '[data-testid="main-view"]', '[role="main"]', "main"]
     .map(selector => document.querySelector(selector)).find(el => el?.clientHeight > 120);
   const marker = "aquatuneMarketplace";
-  function leave() {
+  function leave(forget = true) {
     if (!page) return;
     host?.classList.remove("aquatune-view","aquatune-static");
+    const cleanup = unmount;
     page.remove();
-    page = host = frame = null;
+    page = host = frame = activePage = unmount = null;
     catalog.setAttribute("aria-pressed", "false");
-    if (history.state?.[marker]) {
+    if (forget && history.state?.[marker]) {
       const state = {...history.state};
       delete state[marker];
       history.replaceState(state, "", location.href);
     }
+    if (typeof cleanup === "function") {
+      try { cleanup(); } catch (error) { window.Spicetify.showNotification(error.message, true); }
+    }
   }
-  function open(tab = "store", viaHistory = false) {
-    if (page?.isConnected) {
-      frame.contentWindow?.postMessage({type:"aquatune-tab",tab}, location.origin);
+  function open(tab = "store", viaHistory = false, key = true) {
+    if (page?.isConnected && activePage === key) {
+      frame?.contentWindow?.postMessage({type:"aquatune-tab",tab}, location.origin);
       return;
     }
+    leave(false);
+    const entry = extensions.get(key);
+    if (key !== true && !entry) return;
     host = region();
     if (!host) {
       catalog.title = "Open Spotify Home and try again";
       return;
     }
     catalog.title = "AquaTune Marketplace";
-    if (!viaHistory && !history.state?.[marker]) {
-      history.pushState({...history.state,[marker]:true}, "", location.href);
+    if (!viaHistory && history.state?.[marker] !== key) {
+      history.pushState({...history.state,[marker]:key}, "", location.href);
     }
+    activePage = key;
     page = document.createElement("section");
-    page.id = "aquatune-store";
-    page.setAttribute("aria-label", "AquaTune Marketplace");
-    frame = document.createElement("iframe");
-    frame.title = "AquaTune Marketplace";
-    frame.referrerPolicy = "no-referrer";
-    frame.dataset.tab = tab;
-    frame.srcdoc = window.AquaTunePage;
-    page.append(frame);
+    page.id = entry ? "aquatune-extension-page" : "aquatune-store";
+    page.setAttribute("aria-label", entry?.label || "AquaTune Marketplace");
     host.classList.toggle("aquatune-static", getComputedStyle(host).position === "static");
     host.classList.add("aquatune-view");
     host.append(page);
-    catalog.setAttribute("aria-pressed","true");
+    if (entry) {
+      const back = document.createElement("button");
+      back.textContent = "← Back";
+      back.onclick = () => leave();
+      const content = document.createElement("div");
+      page.append(back, content);
+      try { unmount = entry.render(content); }
+      catch (error) { leave(); window.Spicetify.showNotification(error.message, true); }
+    } else {
+      frame = document.createElement("iframe");
+      frame.title = "AquaTune Marketplace";
+      frame.referrerPolicy = "no-referrer";
+      frame.dataset.tab = tab;
+      frame.srcdoc = window.AquaTunePage;
+      page.append(frame);
+      catalog.setAttribute("aria-pressed","true");
+    }
   }
-  window.addEventListener("popstate", e => e.state?.[marker] ? open("store", true) : leave());
+  const pages = {
+    add(id, label, render) {
+      const key = JSON.stringify([id, label]);
+      if (extensions.has(key)) throw Error("Page already registered: " + label);
+      const entry = {label, render};
+      extensions.set(key, entry);
+      const close = () => { if (activePage === key && extensions.get(key) === entry) leave(); };
+      return {
+        open() { if (extensions.get(key) === entry) { menu.open = false; open("store", false, key); } },
+        close,
+        remove() { close(); extensions.delete(key); }
+      };
+    }
+  };
+  window.addEventListener("popstate", e => e.state?.[marker] ? open("store", true, e.state[marker]) : leave(false));
   document.addEventListener("click", e => {
     if (!page || dock.contains(e.target) || page.contains(e.target)) return;
     if (e.target.closest('a[href^="/"], [data-testid="home-button"], [data-testid="global-nav-bar-home-button"], [data-testid="search-input"], input[role="searchbox"], button[aria-label="Home"], button[aria-label="Главная"]')) leave();
@@ -60,7 +93,7 @@
   window.addEventListener("message", e => {
     if (frame && e.source === frame.contentWindow && e.origin === location.origin && e.data?.type === "aquatune-leave") leave();
   });
-  catalog.onclick = () => page?.isConnected ? leave() : open();
+  catalog.onclick = () => frame?.isConnected ? leave() : open();
   catalog.setAttribute("aria-pressed","false");
   dock.append(catalog);
   document.body.append(dock);
@@ -70,6 +103,7 @@
     'button[aria-label="Početna"]', 'button[aria-label="Почетна"]'
   ].join(",");
   function place() {
+    syncControls();
     if (page && (!page.isConnected || !history.state?.[marker])) leave();
     const match = [...document.querySelectorAll(homeCandidates)].find(el => {
       const box = el.getBoundingClientRect();
@@ -99,6 +133,58 @@
   const shuffle = () => control("control-button-shuffle");
   const repeat = () => control("control-button-repeat");
   const heart = () => find('[data-testid="now-playing-widget"] [data-testid="add-button"], [data-testid="now-playing-widget"] [aria-checked]');
+  const controls = new Map();
+  function mount(slot, button) {
+    controls.set(button, slot);
+    syncControls();
+    return () => controls.delete(button);
+  }
+  // Expose stable extension landmarks when Spotify uses generated CSS class names.
+  function landmark(name, node) {
+    const current = find("." + name);
+    if (current) return current;
+    if (node && node !== document.body) node.classList.add(name);
+    return node;
+  }
+  function syncControls() {
+    const bar = landmark("Root__now-playing-bar", control("now-playing-bar"));
+    const widget = landmark("main-nowPlayingWidget-nowPlaying", control("now-playing-widget"));
+    const left = widget?.parentElement;
+    if (left && left !== bar && !left.contains(play())) landmark("main-nowPlayingBar-left", left);
+    const like = heart();
+    if (like && like.parentElement !== widget) landmark("main-nowPlayingWidget-actionButtonWrapper", like.parentElement);
+    const lyrics = control("lyrics-button") || control("pip-toggle-button") || control("queue-button");
+    const extra = lyrics?.parentElement;
+    if (extra && extra !== bar) landmark("main-nowPlayingBar-extraControls", extra);
+    const main = find("main");
+    const container = control("main-view-container") || control("main-view");
+    const parent = main?.parentElement;
+    const parentIsContent = parent && parent.id !== "main" && !parent.contains(bar) &&
+      !parent.querySelector("nav, aside") && parent.clientHeight > 120 &&
+      Math.abs(parent.clientWidth - main.clientWidth) < 24;
+    const view = landmark("Root__main-view", container || (parentIsContent ? parent : main));
+    landmark("main-view-container", container || view);
+    landmark("main-view-container__scroll-node-child", main);
+    const root = find("#main");
+    if (root && view && root.contains(view)) {
+      let common = view.parentElement;
+      while (bar && common && common !== root && !common.contains(bar)) common = common.parentElement;
+      if (common && root.contains(common)) {
+        landmark("Root", common);
+        landmark("Root__top-container", common);
+      }
+    }
+    landmark("Root__right-sidebar", control("right-sidebar"));
+    for (const [button, slot] of controls) {
+      const top = slot.startsWith("top-");
+      const before = slot === "playbar" ? lyrics : slot === "widget" ? like :
+        top && dock.dataset.size === "wide" ? (slot === "top-left" ? catalog : menu) : null;
+      const target = before?.parentElement || (slot === "widget" && widget) || menu;
+      if (button.parentElement !== target) target.insertBefore(button, before || null);
+      button.classList.toggle("aquatune-control", target !== menu);
+      button.classList.toggle("aquatune-fallback", target === menu);
+    }
+  }
   const active = el => ["aria-pressed", "aria-checked"].some(k => el?.getAttribute(k) === "true");
   function read() {
     const track = control("context-item-link") || find('[data-testid="now-playing-widget"] a[href*="/track/"]');
@@ -162,9 +248,11 @@
   dock.append(menu);
   document.addEventListener("pointerdown", e => { if (!dock.contains(e.target)) menu.open = false; });
   document.addEventListener("keydown", e => { if (e.key === "Escape") menu.open = false; });
-  const update = window.AquaTuneBridge({send, root: menu, storage: localStorage, initial: read()});
+  syncControls();
+  const update = window.AquaTuneBridge({send, root:menu, storage:localStorage, initial:read(),
+    client:"spotify", mode:"web", pages, mount, noticeRoot:document.body});
   window.AquaTuneBrowser(window.AquaTuneProfile.version);
   setInterval(() => update(read()), 400);
   window.AquaTuneCatalog.activate();
-  if (history.state?.[marker]) requestAnimationFrame(() => open("store", true));
+  if (history.state?.[marker]) requestAnimationFrame(() => open("store", true, history.state[marker]));
 })();

@@ -100,6 +100,7 @@ STATIC = {
     "/app.css": "app.css",
     "/frame.html": "frame.html",
     "/frame.js": "frame.js",
+    "/sdk.js": "sdk.js",
     "/bridge.js": "bridge.js",
 }
 TYPES = {"js": "text/javascript", "html": "text/html", "css": "text/css"}

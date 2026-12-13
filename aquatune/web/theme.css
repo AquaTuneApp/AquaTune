@@ -47,6 +47,16 @@ body, #main, [data-testid="main-view-container"], .Root__main-view {
 #aquatune-panel .sf-action { display: block; cursor: pointer; border: 0; border-radius: 6px;
   background: var(--spice-main); color: inherit; margin: 6px 0; padding: 8px; }
 #aquatune-panel .sf-action[aria-pressed=true] { color: var(--spice-button); }
+.aquatune-control {
+  display:inline-flex; align-items:center; justify-content:center; flex:none; width:32px; height:32px;
+  border:0; padding:0; color:var(--spice-subtext,#ccc); cursor:pointer; border-radius:50%;
+  background:transparent; font:600 15px system-ui; -webkit-app-region:no-drag;
+}
+.aquatune-control:hover { color:var(--spice-text,#fff); background:#ffffff14; }
+.aquatune-control[aria-pressed=true] { color:var(--spice-button); }
+.aquatune-control[disabled] { opacity:.45; cursor:default; }
+.aquatune-control > span:last-child, .aquatune-fallback > span:first-child { display:none; }
+.aquatune-control svg { display:block; width:17px; height:17px; fill:currentColor; }
 #aquatune-panel .sf-notices:not(:empty) { display: block; }
 #aquatune-panel .sf-dialog { background: var(--spice-card); color: inherit; }
 
@@ -65,9 +75,22 @@ body, #main, [data-testid="main-view-container"], .Root__main-view {
 #aquatune-marketplace[aria-pressed=true] { background:#b2f5ff; box-shadow:0 0 0 2px #2aa0bf; }
 .aquatune-static { position:relative !important; }
 .aquatune-view { overflow:hidden !important; isolation:isolate; }
-.aquatune-view > :not(#aquatune-store) { visibility:hidden !important; pointer-events:none !important; }
-#aquatune-store {
+.aquatune-view > :not(#aquatune-store, #aquatune-extension-page) { visibility:hidden !important; pointer-events:none !important; }
+#aquatune-store, #aquatune-extension-page {
   position:absolute; inset:0; width:100%; height:100%; padding:0; margin:0; z-index:10;
   border:none; background:var(--spice-main,#121212); overflow:hidden; -webkit-app-region:no-drag;
 }
 #aquatune-store iframe { display:block; width:100%; height:100%; border:0; }
+#aquatune-extension-page { overflow:auto; box-sizing:border-box; padding:24px; color:var(--spice-text); }
+#aquatune-extension-page > button {
+  margin:0 0 18px; border:0; border-radius:18px; padding:7px 14px; background:var(--spice-card);
+  color:inherit; cursor:pointer; font:600 14px system-ui;
+}
+body > .sf-notices {
+  position:fixed; z-index:2147483000; bottom:104px; left:50%; transform:translateX(-50%);
+  display:grid; justify-items:center; gap:6px; pointer-events:none; max-width:80%;
+}
+body > .sf-notices > div {
+  padding:10px 16px; color:var(--spice-text); background:var(--spice-card); border-radius:9px;
+  font:600 14px system-ui; box-shadow:0 4px 20px #0006; overflow-wrap:anywhere;
+}

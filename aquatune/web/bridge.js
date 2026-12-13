@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Small, host-neutral surface for classic Spicetify extensions.
-window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "AquaTune"}) {
+window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "AquaTune",
+  client = "spotify", mode = "web", pages, mount, noticeRoot = root, onError}) {
   let state = {};
   const listeners = Object.create(null);
   const element = (tag, text) => {
@@ -11,12 +12,17 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
   const notices = element("div");
   notices.className = "sf-notices";
   notices.setAttribute("role", "status");
-  root.append(notices);
+  noticeRoot.append(notices);
   function showNotification(text, error = false, duration = 3500) {
     const line = element("div", String(text));
     if (error) line.style.color = "#ff8787";
     notices.append(line);
     setTimeout(() => line.remove(), Math.max(500, Math.min(30000, duration)));
+  }
+  function report(error) {
+    const message = String(error?.message ?? error);
+    onError?.(message);
+    showNotification(message, true);
   }
   function emit(type, data) {
     const event = new Event(type);
@@ -36,7 +42,7 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
     },
     dispatchEvent(event) {
       for (const fn of [...listeners[event.type] || []]) {
-        try { fn.call(Player, event); } catch (e) { showNotification(e.message, true); }
+        try { fn.call(Player, event); } catch (e) { report(e); }
       }
     },
     isPlaying: () => !!state.playing,
@@ -200,10 +206,63 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
       this.tippy = Tippy(this.element, {content:name});
       if (register) this.register();
     }
+    get slot() { return "playbar"; }
+    get name() { return this.element.title; }
+    set name(text) {
+      this.element.title = text;
+      this.element.setAttribute("aria-label", text);
+      this.tippy?.setContent(text);
+      this.paint();
+    }
+    get icon() { return this._icon; }
+    set icon(value) { this._icon = value; this.paint(); }
+    paint() {
+      if (!mount) { this.element.textContent = this.name; return; }
+      const icon = window.Spicetify?.SVGIcons[this.icon] || this.icon;
+      const label = element("span", this.name);
+      const glyph = element("span");
+      glyph.setAttribute("aria-hidden", "true");
+      glyph.textContent = this.name?.trim().slice(0, 1) || "♪";
+      // Only accept geometric SVG primitives. Do not insert arbitrary extension text as HTML.
+      if (typeof icon === "string" && icon.trim().startsWith("<")) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        const doc = new DOMParser().parseFromString("<svg>" + icon + "</svg>", "image/svg+xml");
+        const box = doc.querySelector("svg svg")?.getAttribute("viewBox") || "0 0 16 16";
+        svg.setAttribute("viewBox", box);
+        for (const shape of doc.querySelectorAll("path,rect,circle,ellipse,line,polygon,polyline")) {
+          const child = document.createElementNS(svg.namespaceURI, shape.localName);
+          for (const {name,value} of shape.attributes) {
+            if (/^(d|cx|cy|r|rx|ry|x|x1|x2|y|y1|y2|width|height|points|transform|fill-rule|clip-rule|stroke-width|stroke-linecap|stroke-linejoin)$/.test(name))
+              child.setAttribute(name, value);
+            if (name === "stroke" || name === "fill") child.setAttribute(name, value === "none" ? "none" : "currentColor");
+          }
+          svg.append(child);
+        }
+        if (svg.childElementCount) glyph.replaceChildren(svg);
+      }
+      this.element.replaceChildren(glyph, label);
+    }
+    register() {
+      if (!mount) return super.register();
+      if (!this.detach) this.detach = mount(this.slot, this.element);
+      return this;
+    }
+    deregister() {
+      this.detach?.();
+      this.detach = null;
+      this.tippy.hide();
+      super.deregister();
+    }
+  }
+  class Widget extends Button {
+    get slot() { return "widget"; }
   }
   class TopButton extends Button {
-    constructor(name, icon, click, disabled = false) {
-      super(name, icon, click, disabled);
+    get slot() { return this.isRight ? "top-right" : "top-left"; }
+    constructor(name, icon, click, disabled = false, isRight = false) {
+      super(name, icon, click, disabled, false, false);
+      this.isRight = isRight;
+      this.register();
     }
   }
 
@@ -227,6 +286,11 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
     static unbind(...args) { return keyboard.unbind(...args); }
   }
   const keyboard = new Mousetrap();
+  const KEYS = {ESCAPE:"Escape", ENTER:"Enter", SPACE:"Space", BACKSPACE:"Backspace", TAB:"Tab",
+    CAPS:"Capslock", DELETE:"Delete", HOME:"Home", END:"End", PAGEUP:"PageUp", PAGEDOWN:"PageDown",
+    LEFT:"Left", RIGHT:"Right", UP:"Up", DOWN:"Down"};
+  for (let i = 1; i <= 12; i++) KEYS["F" + i] = "F" + i;
+  for (const key of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") KEYS[key] = key.toLowerCase();
   function onKey(event) {
     if (event.target?.closest?.("input, textarea, [contenteditable=true]")) return;
     const keys = [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift",
@@ -292,7 +356,7 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
       item.element.remove();
       try {
         if (uris.length && item.shouldAdd?.(uris, undefined, undefined) !== false) target.append(item.element);
-      } catch (error) { showNotification(error.message, true); }
+      } catch (error) { report(error); }
     }
   }
   Player.addEventListener("songchange", () => renderContext());
@@ -308,7 +372,8 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
   window.Spicetify = {Tippy, TippyProps:{...Tippy.defaultProps}, Player, LocalStorage, showNotification, PopupModal, URI, Mousetrap,
     ContextMenu: {Item: ContextItem, SubMenu: ContextGroup},
     Locale: {getLocale: () => navigator.language, getRegion: () => navigator.language.split("-")[1] || ""},
-    Keyboard: {registerShortcut: (key, fn) => keyboard.bind(key, fn),
+    Keyboard: {KEYS, registerShortcut: (key, fn) => keyboard.bind(key, fn),
+      registerImportantShortcut: (key, fn) => keyboard.bind(key, fn),
       deregisterShortcut: key => keyboard.unbind(key),
       _deregisterShortcut: key => keyboard.unbind(key),
       changeShortcut(key, next) {
@@ -316,7 +381,7 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
         keyboard.unbind(key);
         if (fn) keyboard.bind(next, fn);
       }},
-    Topbar: {Button: TopButton}, Playbar: {Button, Widget:Button}, Menu: {Item, SubMenu},
+    Topbar: {Button: TopButton}, Playbar: {Button, Widget}, Menu: {Item, SubMenu},
     Platform: {PlaybackAPI: {
       getVolume: Player.getVolume, setVolume: Player.setVolume, getMute: Player.getMute,
       setMute: Player.setMute, addEventListener: (key, cb) =>
@@ -331,6 +396,8 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
     Config: {current_theme: theme, color_scheme:"", extensions:[], custom_apps:[]}, SVGIcons: {
       clock: '<circle cx="8" cy="8" r="7" stroke="currentColor" fill="none"/><path d="M8 3v5l3 2" fill="none" stroke="currentColor"/>'
     }};
+  window.AquaTune = window.AquaTuneSDK({client, mode, pages, Player, Item, storage, seek, report,
+    state: () => state, notify: showNotification});
   update(initial);
   return update;
 };
