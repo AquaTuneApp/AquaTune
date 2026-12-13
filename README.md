@@ -19,7 +19,7 @@ Run `AquaTune-Setup-0.1.0-x64.exe`, then open a new PowerShell window and run `a
 
 ## Linux
 
-Use Python 3.11 or later and put `~/.local/bin` on PATH. The first build fetches pinned frontend dependencies.
+Use Python 3.10 or later and put `~/.local/bin` on PATH. The first build fetches pinned frontend dependencies.
 
 ```sh
 python3 build.py

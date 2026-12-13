@@ -1,12 +1,10 @@
-# Один плагин для Spotify и Spotifast
+# One plugin for Spotify and Spotifast
 
-Напишем **«−10 с»**. Кнопка возвращает слушателя на десять секунд назад. Если трек только начался, перемотка останавливается на нуле. Пока трек не выбран, кнопка подсказывает, с чего начать.
+Build a **−10 s** button. It rewinds the current track by ten seconds, stops at zero and offers a hint when no track is selected. The same JavaScript works in both players. AquaTune handles playback and places the button in the right part of each interface.
 
-Весь плагин помещается в один файл JavaScript. AquaTune сам выбирает способ управления плеером и место для кнопки. Для этого урока достаточно знакомых функций JavaScript. Устанавливать Spicetify, Node.js или TypeScript не нужно.
+## 1. Create the project
 
-## 1. Создайте проект
-
-Проверьте, что установлена версия AquaTune с API v1. Для Spotify потребуется клиент с применённым AquaTune. Для Spotifast нужна сборка с адаптером AquaTune. Первые три шага можно пройти с закрытыми плеерами.
+Install a preview with AquaTune API v1. You can complete the first three steps with both players closed. The Windows installer includes QuickJS. The Linux Spotifast installer adds it to your user profile.
 
 ```sh
 aquatune --version
@@ -14,18 +12,16 @@ aquatune create extension ./rewind-ten
 cd rewind-ten
 ```
 
-Выберите свободное имя каталога. Все следующие команды выполняются внутри `rewind-ten`.
+Choose a new directory. Run the remaining commands inside `rewind-ten`.
 
-| Файл | Что с ним делать |
+| File | What to change |
 | --- | --- |
-| `rewind-ten.js` | Здесь живёт логика кнопки. Откройте файл в редакторе. |
-| `manifest.json` | Опишите плагин. Поле `main` указывает на JS-файл, `aquatune.api` выбирает версию API. |
-| `aquatune.d.ts` | Подсказки для редактора. Код писать можно на обычном JS. |
-| `README.md` и `preview.svg` | Перед распространением добавьте инструкцию и собственное превью. |
+| `manifest.json` | Name, description, main script and API version |
+| `rewind-ten.js` | Button and playback logic |
+| `aquatune.d.ts` | Editor hints for the shared API |
+| `README.md` and `preview.svg` | Instructions and artwork for the people who install your plugin |
 
-## 2. Разберите готовую кнопку
-
-Шаблон уже содержит весь пример. Не вставляйте его второй раз в тот же файл.
+## 2. Read the generated code
 
 ```js
 /// <reference path="./aquatune.d.ts" />
@@ -33,18 +29,18 @@ AquaTune.register({
   id: "rewind-ten",
   setup({player, ui, on, notify}) {
     const button = ui.button({
-      label: "−10 с",
+      label: "−10 s",
       onClick({track, positionMs}) {
-        if (!track) return notify("Сначала выберите трек");
+        if (!track) return notify("Select a track first");
         const target = Math.max(0, positionMs - 10_000);
         player.seek(target);
-        notify(track.title + " · " + Math.round(target / 1000) + " с");
+        notify(track.title + " · " + Math.round(target / 1000) + " s");
       }
     });
 
     /** @param {AquaTune.State} state */
     function updateLabel({track}) {
-      button.label = track ? "−10 с" : "Выберите трек";
+      button.label = track ? "−10 s" : "Select a track";
     }
     updateLabel(player.snapshot());
     on("track", updateLabel);
@@ -52,13 +48,11 @@ AquaTune.register({
 });
 ```
 
-1. `register` запускает `setup` один раз. Оставляйте `id` стабильным между версиями. От него зависят настройки. Для своих проектов удобно брать имя вида `author.plugin-name`.
-2. `ui.button` создаёт действие. При нажатии в `onClick` приходит текущее состояние. Время нужно читать именно в этот момент, поскольку с запуска плагина песня могла смениться.
-3. `track` равен `null`, если ничего не выбрано. `positionMs` измеряется в миллисекундах. `Math.max` защищает от отрицательной позиции.
-4. `player.seek(target)` отправляет абсолютную позицию в миллисекундах. Команда округляется до целой секунды. Уведомление показывает запрошенную позицию. Плеер может отклонить команду, например на неподдерживаемой трансляции.
-5. `player.snapshot()` сразу даёт начальное состояние. `on("track", updateLabel)` обновляет подпись при смене трека. Без первого вызова подпись не учитывала бы уже играющую песню.
+`setup` runs once when AquaTune loads the plugin. The click handler receives fresh state each time. An empty player has `track === null`, so the early return avoids sending a seek command. All times in the plugin API use milliseconds. `Math.max` clamps the result to the start of the track.
 
-## 3. Проверьте поведение без аккаунта
+Calling `updateLabel(player.snapshot())` sets the label for music that was already playing. The event subscription keeps it up to date when the track changes.
+
+## 3. Check the behavior without an account
 
 ```sh
 aquatune check .
@@ -66,67 +60,67 @@ aquatune test .
 aquatune test . --press 1
 ```
 
-`check` читает манифест, проверяет файлы и считает их хеши. `test` исполняет код плагина в QuickJS с временным хранилищем и тестовыми данными. Используйте его только с доверенным кодом. Плееры и ваш профиль не изменяются. В первом прогоне найдите массив `labels`. Нумерация для `--press` начинается с единицы.
+`check` validates the manifest and calculates file hashes. `test` executes trusted code in QuickJS with temporary storage and a simulated player. It leaves your profile and real playback alone. Find the available actions in `labels`. Numbering for `--press` starts at one.
 
-Если нет движка, установите его для локальной проверки. Сборка AquaTune для Spotifast уже включает этот шаг.
+If you installed only the Linux CLI, add QuickJS for these tests.
 
 ```sh
 python3 -m pip install --only-binary=:all: --target "$HOME/.local/share/aquatune/python" quickjs-ng==0.18.0.2
 ```
 
-Демонстрационный трек Demo длится три минуты, начальная позиция равна 35 секундам. После нажатия ожидайте такой результат.
+The demo track is three minutes long and starts at 35 seconds. Pressing the first button should produce these fields.
 
 ```json
 {
   "commands": [{"action": "seek-to", "value": 25}],
-  "labels": ["−10 с"],
-  "note": "Demo · 25 с"
+  "labels": ["−10 s"],
+  "note": "Demo · 25 s"
 }
 ```
 
-Значение 25 уже в секундах, потому что вы видите команду адаптера. В самом плагине остаются миллисекунды. Симуляция проверяет отправку команды. Следующий шаг проверит, как её обрабатывает каждый клиент.
+The Spotifast adapter converts milliseconds to whole seconds before sending the command. Now verify that both clients respond to it.
 
-## 4. Установите один файл в оба плеера
+## 4. Install the same file in both players
 
 ```sh
 aquatune install . --enable
 ```
 
-Флаг `--enable` сразу разрешает запуск вашего кода. Для чужого расширения без предварительной проверки опустите его. Устанавливайте каталог с манифестом, чтобы AquaTune проверил версию API.
+The `--enable` option trusts and activates your code. Omit it when reviewing someone else's plugin. Install the directory so AquaTune can check the manifest's API version.
 
-**Spotify Desktop.** Полностью закройте Spotify, выполните `aquatune apply spotify` и запустите плеер. Рядом с Home раскройте меню AquaTune с голубой иконкой. Там появится кнопка. На узком окне подпись самого меню может быть скрыта.
+**Spotify Desktop**. Quit Spotify completely, run `aquatune apply spotify` and reopen Spotify. Open the AquaTune menu with the blue icon beside Home. Its label may be hidden in a narrow window.
 
-**Spotifast.** В сборке с адаптером откройте **Marketplace → Installed → rewind-ten**. Кнопка находится в карточке плагина. Движок отслеживает изменения профиля. Если вы обновили сам AquaTune, перезапустите Spotifast, чтобы запустить новую версию движка. Для добавления обычного JS-плагина переустанавливать палитру не нужно.
+**Spotifast**. Launch the adapted build and open **Marketplace → Installed → rewind-ten**. The button appears in your plugin's card. The engine watches the profile for changes. Restart the player after upgrading AquaTune itself to load the new engine. Installing an ordinary plugin does not require changing the theme.
 
-| Что проверить в каждом плеере | Ожидаемый результат |
+| Test | Expected result in each player |
 | --- | --- |
-| Нет выбранного трека | Кнопка «Выберите трек» выводит подсказку. |
-| Позиция около 00:35 | Нажатие возвращает примерно к 00:25. |
-| Позиция около 00:03 | Нажатие возвращает к 00:00. |
-| Пауза или смена трека | Используется текущая позиция актуальной песни. |
+| No track selected | **Select a track** shows a hint. |
+| Position near 0:35 | The button goes back to about 0:25. |
+| Position near 0:03 | The button goes back to 0:00. |
+| Pause or switch tracks | The action uses the current track and position. |
 
-## 5. Измените плагин
+## 5. Change the behavior
 
-Попробуйте перемотку на 15 секунд. Замените `10_000` на `15_000` и оба вхождения `−10 с` на `−15 с`. Команда `aquatune test . --press 1` теперь должна показать `value` равным 20. Примените новую версию.
+Try rewinding 15 seconds. Change `10_000` to `15_000` and both copies of `−10 s` to `−15 s`. Run `aquatune test . --press 1` again. The value should now be 20. Keep the manifest name and plugin ID stable and install the new copy.
 
 ```sh
 aquatune check .
 aquatune install . --replace --enable
 ```
 
-Снова примените снимок профиля к закрытому Spotify. В Spotifast откройте Installed повторно. При замене сохраняйте название в манифесте и `id` в коде. Установка копирует файлы, поэтому одно лишь сохранение файла в редакторе не обновляет установленный плагин.
+Apply the profile again with Spotify closed. Reopen **Installed** in Spotifast. Editing your source file alone leaves the installed copy unchanged.
 
-## 6. Сделайте улучшения необязательными
+## 6. Add optional features
 
-Для общего файла используйте `player`, `on`, `notify`, `settings` и `ui.button`. В нативном движке нет браузерного DOM и сетевых запросов. Возможности проверяйте по имени. Для дополнительной страницы добавьте `supports` в параметры `setup` и вставьте этот блок после регистрации основной кнопки.
+Add `supports` to the arguments destructured by `setup`. Insert this block inside `setup` after the track subscription.
 
 ```js
 if (supports("ui.page")) {
   ui.page({
-    label: "Текущий трек",
+    label: "Current track",
     render(root) {
       function draw(state) {
-        root.textContent = state.track?.title ?? "Выберите трек";
+        root.textContent = state.track?.title ?? "Select a track";
       }
       draw(player.snapshot());
       return on("track", draw);
@@ -135,23 +129,23 @@ if (supports("ui.page")) {
 }
 ```
 
-В Spotify появится отдельный пункт меню, открывающий центральную область. При закрытии страницы AquaTune вызовет возвращённую функцию отписки. В Spotifast останется основная перемотка. Сохраняйте общую точку входа как обычный `.js` без импортов, React и прямых обращений к HTML плеера.
+Spotify can show a page in the center of the player. Returning the unsubscribe function releases the listener when the page closes. The original button continues to work on Spotifast. Keep the shared entry point in a single plain `.js` file free of imports, React and direct references to Spotify's DOM.
 
-Настройки доступны через `settings` в `setup`. Например, `settings.set("seconds", 15)` сохранит число, а `settings.get("seconds", 10)` прочитает его со значением по умолчанию 10. Используйте JSON-значения. Каждый плеер хранит данные локально. Не записывайте пароли или токены.
+To remember a preference, add `settings` to the setup arguments. Use `settings.set("seconds", 15)` and `settings.get("seconds", 10)`. Each player stores JSON values locally. Keep passwords and tokens out of plugin settings.
 
-## 7. Соберите пакет или отключите его
+## 7. Package or disable your plugin
 
 ```sh
 aquatune pack .
 ```
 
-Архив `../rewind-ten.zip` содержит манифест, скрипт, README и превью. Команда не перезаписывает существующий архив. Для установки получатель распаковывает его в папку и указывает эту папку в `aquatune install`. Для установки из GitHub положите манифест и файлы в корень своего репозитория. Введите `owner/repo` в поиске Marketplace или используйте `aquatune install owner/repo`.
+`../rewind-ten.zip` includes the manifest, script, instructions and preview. Move an existing archive before packing again. A recipient can extract the ZIP into a folder and use `aquatune install` with that directory. For GitHub distribution put the files and manifest at the repository root. Users can enter `owner/repo` in Marketplace or run `aquatune install owner/repo`.
 
-Для временного отключения выполните `aquatune disable rewind-ten`. Для удаления используйте `aquatune remove rewind-ten`. После изменения общего профиля повторите `aquatune apply spotify` с закрытым Spotify. Отдельные изменения, сделанные через Marketplace внутри Spotify, хранятся в нём локально.
+Use `aquatune disable rewind-ten` to pause the plugin or `aquatune remove rewind-ten` to remove it. Run `aquatune apply spotify` with Spotify closed after changing the shared profile. Marketplace changes made directly inside Spotify are local to that client.
 
-## Если что-то пошло не так
+## Troubleshooting
 
-- **Кнопки нет.** Проверьте `aquatune list`, флаг `enabled` и правильный профиль. В Spotify проверьте локальные переключатели в Installed. В Spotifast нужен адаптер с движком QuickJS.
-- **`AquaTune is not defined`.** Этот файл запускается через AquaTune. В обычном браузере и в старых сборках API v1 отсутствует.
-- **Вместо кнопки открылся веб-модуль.** Проверьте, не сменили ли вы расширение на `.mjs` и не добавили ли динамический импорт. Такие пакеты требуют браузерной среды.
-- **У вас уже есть плагин Spicetify.** Для пробы установите исходный `.js` без переписывания. Для самостоятельного примера выполните `aquatune create extension ../track-time --api spicetify`. Список поддерживаемых частей интерфейса и границы совместимости приведены в документации проекта.
+- **Missing button** — check `aquatune list` and the enabled flag. Check local switches under Installed in Spotify. Spotifast needs the adapter and the QuickJS engine.
+- **AquaTune is not defined** — launch the script from AquaTune with API v1. A standalone browser page has no host API.
+- **Web extension detected** — use `.js` and remove dynamic imports for native compatibility.
+- **Existing Spicetify plugin** — try installing its original script. For a minimal example run `aquatune create extension ../track-time --api spicetify`. See the [API guide](development.md) for supported features.

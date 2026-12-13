@@ -1,5 +1,5 @@
-# Следующие клиенты
+# Client roadmap
 
-Сначала стабилизируем Spotify Desktop и Spotifast по [критериям совместимости](compatibility.md). До расширения списка клиентов нужно проверить установку, возврат в каталог, повторный запуск, переключение тем, горячие клавиши и работу расширений при воспроизведении. Для Spicy Lyrics отдельно отслеживаем возможность поддерживаемого доступа к текстам.
+First stabilize Spotify Desktop and Spotifast on Linux and Windows. Use the [compatibility criteria](compatibility.md) to verify installation, returning to Marketplace, restart, themes, keyboard shortcuts and actual playback. Track supported access to synchronized Spicy Lyrics separately.
 
-Следующий этап включает **SpotX** и **Swiftify Player**. Для каждого сначала фиксируем точную версию, платформу, лицензию, надстройки и поддерживаемые способы взаимодействия. Проверяем, можно ли использовать существующий адаптер, и только затем пишем интеграцию. Проверка проводится на отдельной установке. Поддержка этих двух вариантов пока не заявляется.
+**Swiftify Player** and **SpotX** are planned for the next stage. For each, identify a specific version, platform, license, existing modifications and supported integration points. Test whether an existing adapter can be reused in a separate installation before implementing new behavior. Neither is supported in this preview.

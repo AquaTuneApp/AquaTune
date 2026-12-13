@@ -133,17 +133,17 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         True,
     ]
     page.locator("#aquatune-panel summary").click()
-    page.get_by_role("button", name="Выберите трек").click()
+    page.get_by_role("button", name="Select a track").click()
     assert page.locator("footer input").input_value() == "35"
-    assert page.get_by_text("Сначала выберите трек").is_visible()
+    assert page.get_by_text("Select a track first").is_visible()
     page.evaluate("""() => {
       document.querySelector('[data-testid=now-playing-widget]').innerHTML =
         '<a href="/track/demo" data-testid="context-item-link">Demo</a>';
     }""")
-    rewind = page.get_by_role("button", name="−10 с")
+    rewind = page.get_by_role("button", name="−10 s")
     rewind.click()
     assert page.locator("footer input").input_value() == "25"
-    assert page.get_by_text("Demo · 25 с").is_visible()
+    assert page.get_by_text("Demo · 25 s").is_visible()
     page.locator("[data-testid=playback-position]").evaluate("e=>e.textContent='0:03'")
     page.wait_for_function("Spicetify.Player.getProgress() === 3000")
     rewind.click()

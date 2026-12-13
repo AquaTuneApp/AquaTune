@@ -1,46 +1,44 @@
-# Проверка совместимости AquaTune
+# Compatibility report
 
-## Контракт до изменения интерфейса, 13 декабря 2026
+## What a working package must do
 
-Эталон поведения составлен по [описанию каталога](https://spicetify.app/docs/customization/marketplace), [формату публикации](https://github.com/spicetify/marketplace/wiki/Publishing-to-Marketplace), [API расширений](https://spicetify.app/docs/development/api-wrapper/) и [формату тем](https://spicetify.app/docs/development/themes). Интерфейс и тестовые примеры разработаны независимо. Установка пакета, запуск скрипта и проверка его функции учитываются отдельно.
+The initial checks on 13 December 2026 used the public [Marketplace description](https://spicetify.app/docs/customization/marketplace), [manifest guide](https://github.com/spicetify/marketplace/wiki/Publishing-to-Marketplace), [extension API](https://spicetify.app/docs/development/api-wrapper/) and [theme format](https://spicetify.app/docs/development/themes). The interface and fixtures were developed independently. Track download, execution and successful behavior separately.
 
-| Что проверять | Критерий |
+| Area | Acceptance criteria |
 | --- | --- |
-| Переход в каталог | Home и Marketplace рядом. Каталог занимает центральную область. Плеер и обычная навигация доступны. Home и «Назад» возвращают к музыке без второго окна. |
-| Поиск | Расширения и темы разделены, доступны поиск по имени, ввод owner/repo, просмотр пакетов из общего манифеста. |
-| Скачивание | Отдельная кнопка, видны автор, хеш и предупреждение о коде. До подтверждения пакет не активен. «Продолжить поиск» сохраняет запрос и загрузку. Одинаковый файл у двух авторов не объединяет их карточки. |
-| Применение | Подтверждение перезагружает интерфейс Spotify либо процесс Spotifast. Отключение сохраняет пакет. Удаление не меняет учётную запись. |
-| [Плеер](https://spicetify.app/docs/development/api-wrapper/methods/player) | Нет трека, пауза, смена композиции, прогресс и перемотка. Время в миллисекундах, дробь для относительной позиции. |
-| [Горячие клавиши](https://spicetify.app/docs/development/api-wrapper/methods/keyboard) | Строка и объект, смена и отмена сочетания. В нативном клиенте отдельно сверять кнопки команд и реальные нажатия. |
-| Оформление | RGB, короткий и длинный hex, комментарии, смена палитры без старого CSS. Различать палитру нативного интерфейса и CSS для HTML. |
-| Веб-модули | Проверить импорт, React, обработчик кнопки и обмен с плеером. Внешний импорт может изменить исполняемый код после проверки хеша. |
-| Сервисы | Установку не считать доказательством наличия API авторизации, сети, GraphQL, очереди или серверного разрешения. |
+| Navigation | Marketplace appears beside Home and fills the center view. Playback and navigation stay available. Home and Back return to music in the same window. |
+| Search | Separate themes and extensions. Accept names and owner/repo. Let users choose entries in a shared manifest. |
+| Download | Show a dedicated button, source, hash and a trust warning. Keep scripts inactive until confirmed. Preserve the query and download while browsing. Distinguish identically named files from different authors. |
+| Activation | Confirm before reloading Spotify's interface or restarting Spotifast. Disabling preserves the package. Removing it leaves the account untouched. |
+| [Player](https://spicetify.app/docs/development/api-wrapper/methods/player) | Test empty state, pause, track change, progress and seek. Check milliseconds and relative positions. |
+| [Keyboard](https://spicetify.app/docs/development/api-wrapper/methods/keyboard) | Test string and object shortcuts, rebinding and removal. Check native command buttons and physical shortcuts separately. |
+| Themes | Parse RGB, short and long hex and comments. Ensure switching removes old CSS. Verify the native palette separately from browser styling. |
+| Browser modules | Exercise imports, React, callbacks and player communication. A hash for the loader does not cover future remote dependencies. |
+| Services | Verify each API dependency, including authorization, network access, GraphQL, queues and service permissions. |
 
-## Выборка каталога
+## Catalog sample
 
-Проверены первые 20 результатов GitHub по звёздам в каждом из двух топиков `spicetify-extensions` и `spicetify-themes`. Пропущены реализации CLI и Marketplace. Для каждого репозитория проверялись до двух первых записей манифеста. В выборке расширений найдено 15 манифестов и 23 записи. 22 файла доступны прямо в репозиториях. В них обнаружено 11 явных ссылок на React, 8 на ContextMenu, 8 на Platform и 7 на CosmosAsync. В трёх есть динамический импорт. Статические совпадения не доказывают успешный запуск и не обнаруживают все зависимости.
+The review covered the first 20 results by stars in each of the GitHub topics `spicetify-extensions` and `spicetify-themes`. It excluded CLI and Marketplace implementations and inspected up to two entries per manifest.
 
-В выборке тем обнаружено 18 манифестов и 25 записей, среди них две записи расширений. Семь записей указывают внешние адреса. Из 16 проверенных палитр исходный парсер принял 13. Для Fluent надо учитывать точку с запятой после hex. Два варианта Comfy используют ссылки на Xresources. В 13 проверенных записях тем есть дополнительные файлы. Их код нельзя автоматически включать по одному согласию на цвета.
+The extension sample contained 15 manifests and 23 entries. Of the 22 directly available files, 11 referenced React, eight ContextMenu, eight Platform and seven CosmosAsync. Three used dynamic imports. Static matches can miss dependencies and cannot establish successful execution.
+
+The theme sample contained 18 manifests and 25 entries, two of which were extensions. Seven entries referenced external URLs. The initial parser handled 13 of 16 sampled palettes. Fluent uses a trailing semicolon after a hex value. Two Comfy variations depend on Xresources. Thirteen theme entries declared additional files. Accepting colors alone should never enable their code.
 
 ## Spicy Lyrics
 
-Проверяется пакет [Spikerko/spicy-lyrics](https://github.com/Spikerko/spicy-lyrics), ревизия `710ce3fdce6954acb14423b613cbd900e567ecf8`. Его загрузчик весит 108 байт, SHA-256 `dd158d80c419d19e1dd8a94b47ab59a5eafe4f236bbed88269520fdb1eeeb1da`. Это отдельный пакет от Beautiful Lyrics. Загрузчик запрашивает вторую стадию, которая ожидает React, ReactDOM и ReactDOMServer. В тестовом Chromium оригинальная версия 6.6.10 дошла до собственного экрана согласия. Согласие за владельца не принималось.
+The package under test is [Spikerko/spicy-lyrics](https://github.com/Spikerko/spicy-lyrics) at `710ce3fdce6954acb14423b613cbd900e567ecf8`. Its 108-byte loader has SHA-256 `dd158d80c419d19e1dd8a94b47ab59a5eafe4f236bbed88269520fdb1eeeb1da`. Beautiful Lyrics is a separate package. The loader imports a second stage that expects React, ReactDOM and ReactDOMServer. Version 6.6.10 reached its consent screen in a Chromium fixture. The tester left consent to the account owner.
 
-В WebKit с собственным источником AquaTune сервер разрешил браузерный доступ только для `https://xpui.app.spotify.com`. Повторять сетевые попытки в Spotifast бессмысленно. В [условиях](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/terms.md) описаны ограничения сервиса для сторонних приложений. Для отдельной интеграции доступен [API авторов по приглашению](https://developers.spicylyrics.org/). По [описанию обработки данных](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/privacy.md) плагину для запроса текста нужен токен Spotify. AquaTune не извлекает его. Встроенная панель [Spotifast](https://spotifast.rocks/using-spotifast/#lyrics) является самостоятельной функцией. Проверка оригинального плагина требует увидеть подсветку по времени, перемотку и смену песни.
+The installed Linux Spotify Desktop displayed the original wand button. The plugin requested Session and AuthorizationAPI, which are unavailable in AquaTune. Verification still requires lyrics delivery, timed highlighting, seeking and switching tracks.
 
-## Границы
+In WebKit under AquaTune's origin the service allowed browser access only from `https://xpui.app.spotify.com`. The [service terms](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/terms.md) describe third-party restrictions. The authors also have an [invitation-based developer API](https://developers.spicylyrics.org/). The [privacy notice](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/privacy.md) describes use of a Spotify token. AquaTune does not extract one. Spotifast's [built-in lyrics](https://spotifast.rocks/using-spotifast/#lyrics) remain a separate feature.
 
-Общий код обслуживает каталог, установку, события и палитры. Адаптеры определяют доступные команды и место отрисовки. В Linux Spotifast 0.18.0 предоставляет CLI и нативный интерфейс egui, в Spotify Desktop 1.3.4.258 доступна веб-страница. Нельзя ожидать применения селекторов Spotify к нативным виджетам. Полная поддержка Custom Apps, внутренних API, всей библиотеки компонентов Spotify и произвольных пакетов не подтверждена. Swiftify Player и SpotX не входят в текущую проверку.
+## Verification and limits
 
-## Результаты тестовой сборки
+AquaTune shares the catalog, installation logic, events and palettes. Each player supplies its own rendering and controls. Spotify Desktop 1.3.4.258 uses a web view. Spotifast 0.18.0 uses egui and a CLI. Browser selectors do not apply to native widgets. Private APIs, all Spotify components, arbitrary Custom Apps and universal extension support remain outside the verified set.
 
-- В установленном Spotify Desktop проверены расположение рядом с Home, открытие страницы с 18 карточками и загрузка Spicy Lyrics до появления кнопки с палочкой в панели воспроизведения. Наблюдались запросы к Session и AuthorizationAPI. Подтверждения загрузки текста или пословной синхронизации нет.
-- В Chromium с тестовой страницей проверены сохранение поиска, переходы, изоляция одинаковых загрузок, React, стили и возврат с темы на встроенную палитру. В Spotifast с тестовым профилем проверено переключение на Home, скачивание, отложенная установка и запуск нового процесса.
-- На синтетическом состоянии QuickJS проверены действия Seek Song, Sleep Timer, Skip or Play Liked Songs и Volume Percentage. В WebKitGTK отдельно проверена отрисовка собственного модуля с React. Эти результаты не распространяются на весь каталог.
-- Те же четыре расширения запущены вместе в Chromium с тестовой разметкой Spotify и отключённой сетью. Нажатие 5 установило позицию 90 из 180 секунд, смена композиции вызвала команду пропуска, индикатор показал 60%. При закрытом меню AquaTune в Sleep Timer открывался видимый диалог. Выбор 15 минут сменил подпись кнопки на «Sleep: 15m». Истечение таймера в этом прогоне не проверялось.
-
-## Общий API расширений
-
-Один файл из [урока](plugin-tutorial.md) проверен в двух средах. В Chromium использовался браузерный адаптер из собранного архива с тестовой разметкой Spotify. Действие при 00:35 установило ползунок на 00:25, при 00:03 на 00:00. Без трека появилось уведомление. В демоверсии Spotifast нажатие в карточке Installed прошло через реальный процесс QuickJS и отправило тестовому приёмнику команду `seek-to 25`. Ни один из этих тестов не управляет музыкой владельца.
-
-Для классических расширений тесты Chromium проверяют перенос [Playbar.Button и Widget](https://spicetify.app/docs/development/api-wrapper/classes/playbar/) к контролам плеера, изменение подписи, закрытие, подписки History и переходы назад и вперёд. Привязки к разметке зависят от версии Spotify. Переход по адресу сам по себе не создаёт компоненты или роуты стороннего приложения. Поддержка [клавиатуры](https://spicetify.app/docs/development/api-wrapper/methods/keyboard/) использует общий набор сочетаний. Встроенные в клиент горячие клавиши могут иметь приоритет.
+- The installed Linux Spotify client showed Marketplace next to Home and displayed 18 cards. A Chromium fixture checked persistent search, navigation, separate download identities, React and returning from a theme to a built-in palette. An isolated native Spotifast profile exercised Home, downloads, deferred installation and extension controls.
+- Seek Song, Sleep Timer, Skip or Play Liked Songs and Volume Percentage ran on simulated playback in QuickJS. A separate WebKitGTK test rendered a React module.
+- The same four extensions ran together offline in Chromium using test Spotify markup. Pressing 5 sought to 90 of 180 seconds. A track change triggered a skip. The volume widget displayed 60%. Sleep Timer opened with the AquaTune menu closed and accepted a 15-minute timer.
+- The [tutorial plugin](plugin-tutorial.md) moved from 0:35 to 0:25 and clamped 0:03 to 0:00 in Chromium. It showed a hint with no selected track. The Spotifast egui demo invoked the actual QuickJS engine and produced `seek-to 25` on a simulated CLI.
+- Browser tests cover [Playbar buttons and widgets](https://spicetify.app/docs/development/api-wrapper/classes/playbar/), labels, removal, History subscriptions and back/forward navigation. Spotify markup and native shortcut priorities vary by release. A URL change alone cannot instantiate an external application.
+- Under Wine the Windows x64 installer added the CLI to the user PATH. A Spotifast demo build opened the native Marketplace and loaded public search results. Clicking the tutorial button sent a seek command through the Windows engine to a simulated player. Applying and restoring both adapters used fixture files. Native Windows playback, Swiftify Player and SpotX have not been verified.

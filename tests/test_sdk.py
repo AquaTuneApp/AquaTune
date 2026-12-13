@@ -39,13 +39,13 @@ class PluginDevelopment(unittest.TestCase):
         script = pkg.files["main"].decode()
         self.assertNotIn("Spicetify", script)
         runtime = self.load(script)
-        self.assertEqual(runtime.step({})["labels"], ["Выберите трек"])
+        self.assertEqual(runtime.step({})["labels"], ["Select a track"])
         self.assertEqual(runtime.step({}, 0)["commands"], [])
-        self.assertEqual(runtime.step(TRACK)["labels"], ["−10 с"])
+        self.assertEqual(runtime.step(TRACK)["labels"], ["−10 s"])
         self.assertEqual(runtime.step(TRACK, 0)["commands"], [{"action": "seek-to", "value": 25}])
         early = {**TRACK, "position": 3000}
         self.assertEqual(runtime.step(early, 0)["commands"], [{"action": "seek-to", "value": 0}])
-        self.assertEqual(runtime.step({})["labels"], ["Выберите трек"])
+        self.assertEqual(runtime.step({})["labels"], ["Select a track"])
 
     def test_spicetify_template_stays_portable(self):
         pkg = self.create("spicetify")
@@ -91,7 +91,7 @@ class PluginDevelopment(unittest.TestCase):
             develop.test_plugin(self.project, 1)
         result = json.loads(stdout.getvalue())
         self.assertEqual(result["commands"], [{"action": "seek-to", "value": 25}])
-        self.assertEqual(result["note"], "Demo · 25 с")
+        self.assertEqual(result["note"], "Demo · 25 s")
         self.assertFalse(self.store.root.exists())
         with self.assertRaisesRegex(Error, "Button 2 unavailable"):
             develop.test_plugin(self.project, 2)
