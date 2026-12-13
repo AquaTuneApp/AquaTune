@@ -1,23 +1,23 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#060c19">
-  <meta name="description" content="AquaTune — плагины и темы для Spotify Desktop и Spotifast на Linux. Попробуйте перемотку на демоплеере и посмотрите, как написать один плагин для двух клиентов.">
-  <title>AquaTune · Один плагин для Spotify и Spotifast</title>
+  <meta name="description" content="Build a plugin for Spotify and Spotifast with AquaTune. Try a silent rewind demo, explore themes and learn how one JavaScript file can control both players.">
+  <title>AquaTune · Plugins for Spotify and Spotifast</title>
   <link rel="canonical" href="https://aquatuneapp.github.io/">
   <link rel="icon" href="aquatune.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script src="demo.js" defer></script>
 </head>
 <body id="top">
-  <a class="skip" href="#main">К содержанию</a>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="shell">
     <a class="brand" href="#top"><img width="36" height="36" alt="" src="aquatune.svg">AquaTune</a>
-    <nav aria-label="Основная навигация">
-      <a href="#players">Возможности</a>
-      <a href="#develop">Разработчикам</a>
+    <nav aria-label="Main navigation">
+      <a href="#players">Features</a>
+      <a href="#develop">Developers</a>
       <a class="github" href="https://github.com/AquaTuneApp/AquaTune">GitHub
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3 M4 3h9v9"/></svg>
       </a>
@@ -33,32 +33,32 @@
       </svg></div>
       <div class="shell intro">
         <div class="copy">
-          <p class="status"><span></span>В разработке <b>·</b> Linux</p>
-          <h1>Один плагин.<br><em>Два плеера.</em></h1>
-          <p class="lead">Настраивай Spotify и Spotifast с AquaTune. Выбирай темы и расширения в&nbsp;Marketplace или пиши свои на&nbsp;JavaScript.</p>
+          <p class="status"><span></span>In development <b>·</b> Windows &amp; Linux</p>
+          <h1>One plugin.<br><em>Two players.</em></h1>
+          <p class="lead">Customize Spotify and Spotifast with AquaTune. Browse themes and extensions in Marketplace or build your own with JavaScript.</p>
           <div class="links">
-            <a class="primary" href="#develop">Создать плагин <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12m-6-6 6 6-6 6"/></svg></a>
-            <a href="#players">Что работает</a>
+            <a class="primary" href="#develop">Build a plugin <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12m-6-6 6 6-6 6"/></svg></a>
+            <a href="#players">Explore features</a>
           </div>
-          <p class="small">Тестовая сборка пока доступна только разработчику.</p>
+          <p class="small">Private preview. The app and CLI are not yet available for download.</p>
         </div>
-        <div class="player" aria-label="Демонстрация перемотки">
+        <div class="player" aria-label="Rewind demo">
           <div class="record" aria-hidden="true"><div><img src="aquatune.svg" width="90" height="90" alt=""></div></div>
           <div class="deck">
             <div class="deck-head">
-              <div><span class="caption">Демо без звука</span><h2>Blue Current</h2></div>
-              <button id="play" aria-label="Запустить демо">
+              <div><span class="caption">Silent demo</span><h2>Blue Current</h2></div>
+              <button id="play" aria-label="Play demo">
                 <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M7 4 20 12 7 20Z"/></svg>
               </button>
             </div>
             <div class="progress">
               <div id="bars" aria-hidden="true"></div>
-              <input type="range" min="0" max="180" value="35" id="position" aria-label="Позиция демонстрационного трека">
+              <input type="range" min="0" max="180" value="35" id="position" aria-label="Demo track position">
             </div>
             <div class="time"><output for="position" id="time">0:35</output><span>3:00</span></div>
             <div class="demo-foot">
-              <span id="message" role="status">Попробуй перемотку</span>
-              <button id="rewind"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3v5h5 M3.5 8a7 7 0 1 1 1 7"/></svg>−10 с</button>
+              <span id="message" role="status">Try rewinding</span>
+              <button id="rewind"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3v5h5 M3.5 8a7 7 0 1 1 1 7"/></svg>−10 s</button>
             </div>
           </div>
         </div>
@@ -66,52 +66,53 @@
     </section>
     <section class="shell block" id="players">
       <div class="section-head">
-        <div><p class="eyebrow">01 / Совместимость</p><h2>Внутри плеера</h2></div>
-        <p>Marketplace открывается рядом с Home. Скачай расширение и выбери, перезапустить плеер сейчас или продолжить поиск.</p>
+        <div><p class="eyebrow">01 / Compatibility</p><h2>Inside your player</h2></div>
+        <p>Open Marketplace next to Home. Download an extension, then choose whether to restart the player and install it now or keep browsing.</p>
       </div>
       <div class="grid comparison">
         <article>
           <div class="player-head"><span class="symbol"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/></svg></span><h3>Spotify Desktop</h3></div>
           <ul>
-            <li>Плагины AquaTune и часть расширений Spicetify.</li>
-            <li>Свои кнопки и страницы в центральной области.</li>
-            <li>Цветовые схемы, темы и фрагменты CSS.</li>
+            <li>Run AquaTune plugins and supported Spicetify extensions.</li>
+            <li>Add buttons and pages inside Spotify.</li>
+            <li>Apply themes, color schemes and CSS snippets.</li>
           </ul>
         </article>
         <article>
           <div class="player-head"><span class="symbol"><svg viewBox="0 0 24 24"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6"/></svg></span><h3>Spotifast</h3></div>
           <ul>
-            <li>Расширения через QuickJS в сборке с AquaTune.</li>
-            <li>Действия плагина в разделе Installed.</li>
-            <li>Цветовые схемы для нативного интерфейса.</li>
+            <li>Run JavaScript with QuickJS in the AquaTune build.</li>
+            <li>Find plugin actions under Marketplace → Installed.</li>
+            <li>Apply colors to the native interface.</li>
           </ul>
         </article>
       </div>
+      <details><summary>Which platforms can I use?</summary><p>AquaTune targets Windows and Linux. The Linux preview has been tested with Spotify Desktop and a custom Spotifast build. The Windows installer and CLI are in development.</p></details>
       <details>
-        <summary>Все ли плагины Spicetify уже работают?</summary>
-        <p>Совместимость частичная. Отдельная установка Spicetify не нужна. Расширения, зависящие от внутренней авторизации Spotify, конкретной разметки или закрытых сервисов, могут работать с ограничениями. Полноценная работа Spicy Lyrics пока не подтверждена. Встроенные тексты Spotifast открываются отдельно.</p>
+        <summary>Does every Spicetify extension work?</summary>
+        <p>Compatibility is partial. You can run supported plugins without installing Spicetify. Some extensions depend on private Spotify services, specific browser elements or account authorization. Full Spicy Lyrics support is still unverified. Spotifast also has its own lyrics panel.</p>
       </details>
     </section>
     <section class="shell block" id="develop">
-      <p class="eyebrow">02 / Разработчикам</p>
-      <h2>Твоя первая кнопка</h2>
+      <p class="eyebrow">02 / Developers</p>
+      <h2>Your first plugin</h2>
       <div class="grid lesson">
         <div>
-          <h3>Вернись на десять секунд</h3>
-          <p>Кнопка в демоплеере показывает, как работает перемотка. Плагин получает позицию в миллисекундах при каждом нажатии. Если прошло меньше десяти секунд, он возвращает трек к началу.</p>
-          <p>Этот пример использует общий API AquaTune v1. Плеер сам размещает кнопку. Исходный файл для обоих клиентов один.</p>
-          <a href="#top" class="up">Вернуться к демо ↑</a>
+          <h3>Rewind ten seconds</h3>
+          <p>Try the rewind button in the demo. Each click reads the current position in milliseconds. If the track has played for fewer than ten seconds, the plugin takes you back to the start.</p>
+          <p>AquaTune API v1 gives each player the same command. The player decides where to put the button, so a single JavaScript file works in both.</p>
+          <a href="#top" class="up">Back to the demo ↑</a>
         </div>
         <div class="editor">
-          <div class="editor-top"><span>rewind-ten.js</span><button id="copy">Скопировать</button></div>
+          <div class="editor-top"><span>rewind-ten.js</span><button id="copy">Copy code</button></div>
           <pre tabindex="0"><code><span>AquaTune</span>.register({
   id: <i>"demo.rewind"</i>,
   <b>setup</b>({ ui, player, notify }) {
     ui.button({
-      label: <i>"−10 с"</i>,
+      label: <i>"−10 s"</i>,
       <b>onClick</b>({ track, positionMs }) {
         <strong>if</strong> (!track) {
-          notify(<i>"Выберите трек"</i>);
+          notify(<i>"Select a track"</i>);
           <strong>return</strong>;
         }
         <strong>const</strong> ms = positionMs - <em>10000</em>;
@@ -123,18 +124,18 @@
         </div>
       </div>
       <details>
-        <summary>Как проверить плагин в тестовой сборке?</summary>
-        <p>Команды станут доступны после установки AquaTune с движком QuickJS. Создай проект, открой файл <code>rewind-ten.js</code> и замени его содержимое примером выше. Выполни две последние команды, чтобы проверить пакет и нажатие кнопки в симуляторе.</p>
+        <summary>How do I test the plugin with the CLI?</summary>
+        <p>In a preview build with QuickJS installed, use the first command to create a project. Replace the contents of <code>rewind-ten.js</code> with the example above. Then run the other two commands to check the package and simulate a button press.</p>
         <pre><code>aquatune create extension ./rewind-ten
 aquatune check ./rewind-ten
 aquatune test ./rewind-ten --press 1</code></pre>
-        <p>Ожидаемый результат при старте с 35-й секунды — команда <code>seek-to</code> со значением <code>25</code>. Полное руководство входит в тестовую сборку и открывается через <code>aquatune tutorial</code>.</p>
+        <p>The demo starts at 35 seconds. Look for a <code>seek-to</code> command with a value of <code>25</code>. Run <code>aquatune tutorial</code> to read the full offline guide.</p>
       </details>
     </section>
   </main>
   <footer class="shell">
     <a class="brand" href="#top"><img width="28" height="28" src="aquatune.svg" alt="">AquaTune</a>
-    <span>Независимый проект для Linux</span>
+    <span>An independent project for Windows and Linux</span>
     <a href="https://github.com/AquaTuneApp/AquaTune/blob/main/LICENSE">GPL-3.0</a>
   </footer>
 </body>
