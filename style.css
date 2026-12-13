@@ -1,0 +1,177 @@
+* { box-sizing:border-box }
+:root {
+  color-scheme:dark; --bg:#060c19; --ink:#f2f6ff; --muted:#a4b4cc; --cyan:#57e0ff;
+  --line:#adc9ff25; --panel:#0b1427; --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  font:16px/1.55 Inter,"Segoe UI",system-ui,sans-serif;
+}
+body { margin:0; background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased }
+h1,h2,h3,p,pre { margin:0 }
+h1,h2,h3 { line-height:1.12; font-weight:720; letter-spacing:-.036em }
+h2 { font-size:clamp(2.1rem,4.1vw,3.6rem) }
+h3 { font-size:1.48rem; letter-spacing:-.035em }
+p,li { color:var(--muted) }
+a { text-decoration:none; color:inherit }
+button { background:none; color:inherit; border:0; font:inherit; cursor:pointer; padding:0 }
+button,a,summary { transition:color .2s,background-color .2s,transform .2s }
+button:hover,a:hover,summary:hover { color:var(--cyan) }
+button:active,.primary:active { transform:scale(.97) }
+:focus-visible { outline:3px solid var(--cyan); outline-offset:5px }
+svg { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; display:block }
+.shell { width:min(1160px,88vw); margin:auto }
+.skip { position:fixed; top:-100px; background:#000; padding:10px; z-index:2 }
+.skip:focus { top:5px }
+header,nav,.brand,.links,.links a,.github,.deck-head,.demo-foot,.time,.player-head,.editor-top,footer {
+  display:flex; align-items:center
+}
+header { height:88px; justify-content:space-between; border-bottom:1px solid var(--line) }
+.brand { gap:10px; font-size:1.48rem; font-weight:760; letter-spacing:-.05em }
+nav { gap:36px; color:#c4cee0; font-size:.91rem; font-weight:550 }
+.github { gap:7px; padding:9px 17px; border:1px solid #bedaff40; border-radius:28px; color:var(--ink) }
+.github:hover { background:#b3daff12 }
+.hero { position:relative; overflow:hidden; background:radial-gradient(ellipse 44% 62% at 76% 45%,#103572a6 0%,transparent 97%) }
+.ocean { position:absolute; inset:0; pointer-events:none }
+.ocean svg { width:100%; height:100%; opacity:.76; stroke-width:1.1; mask-image:linear-gradient(to right,#0006 0%,#0001 41%,#000 55%) }
+.intro { position:relative; display:grid; grid-template-columns:1.12fr .88fr; align-items:center; gap:2%; min-height:650px; padding:72px 0 88px }
+.copy { padding-bottom:6px }
+.status,.eyebrow,.caption { font:600 .73rem/1.5 var(--mono); text-transform:uppercase; letter-spacing:.115em; color:var(--cyan) }
+.status { display:inline-flex; align-items:center; gap:11px; padding:6px 13px; border:1px solid #27cdd836; background:#23bbc50b; border-radius:40px }
+.status span { width:6px; height:6px; background:#60e6f6; border-radius:50%; box-shadow:0 0 10px #20edff }
+.status b { font-weight:600; color:#96aaca }
+h1 { font-size:clamp(3.3rem,6.35vw,5.65rem); letter-spacing:-.047em; line-height:1.04; margin:24px 0 }
+h1 em { font-style:normal; color:var(--cyan); background:linear-gradient(98deg,#64effa 0%,#28c1ff 54%,#638bff); background-clip:text; -webkit-text-fill-color:transparent }
+.lead { font-size:clamp(1.05rem,1.42vw,1.23rem); line-height:1.55; max-width:480px; color:#b9c6db }
+.links { gap:28px; margin-top:34px; font-weight:650; font-size:.96rem }
+.links .primary { padding:14px 21px; gap:16px; background:#5ee4ff; border-radius:28px; color:#041728 }
+.primary:hover { transform:translateY(-2px); background:#b4f5ff }
+.small { font-size:.8rem; color:#8496b5; margin-top:20px }
+.player { position:relative; width:min(100%,456px); margin:auto; padding-top:242px; isolation:isolate }
+.record {
+  position:absolute; z-index:-1; width:87%; aspect-ratio:1; left:6.5%; top:0;
+  border:2px solid #2c5996; border-radius:50%; display:grid; place-items:center;
+  background:
+    repeating-radial-gradient(circle,transparent 0px,transparent 2px,#82deff30 2.5px,#03091660 3.5px),
+    conic-gradient(from 16deg,#030914,#112955 34deg,#57cefd 50deg,#184189 61deg,#0a142e 91deg,#193465 135deg,#070c21 152deg,#03102b 194deg,#274384 227deg,#73e8ff 244deg,#0a3985 251deg,#030c1b 276deg,#2a467c 303deg,#0c1b40 318deg,#030914);
+  box-shadow:inset 0 0 0 5px #091225,inset 0 0 0 6px #4872a6,0 10px 100px #1466e945,0 12px 28px #020815cc
+}
+.record::before,.record::after { content:""; position:absolute; inset:11%; border:3px double #051432; border-radius:50% }
+.record::after { inset:22%; border-color:#122c55 }
+.record div {
+  width:42%; aspect-ratio:1; display:grid; place-items:center; border-radius:50%; background:radial-gradient(ellipse 125% 90% at 20% 10%,#154077,#071637);
+  box-shadow:0 0 0 2px #4472a7,0 0 0 8px #050c18,0 0 0 9px #446097
+}
+.record img { width:60%; height:auto; filter:drop-shadow(0 0 18px #00c8ff56); margin-bottom:8% }
+.deck {
+  background:linear-gradient(118deg,#1e3557ee,#0e1d3ced 60%,#112644ea);
+  backdrop-filter:blur(25px); border:1px solid #6fa2dd80; border-radius:26px; padding:24px 28px;
+  box-shadow:inset 0 1px 0 #ffffff24, 0 32px 66px #0006,0 0 30px #1866fe1c;
+}
+.deck-head,.time,.demo-foot,.editor-top { justify-content:space-between }
+.caption { color:#9ac4e2; font-weight:500; font-size:.68rem }
+.deck h2 { font-size:1.5rem; letter-spacing:-.03em; margin-top:3px }
+#play { display:grid; place-items:center; background:var(--ink); width:46px; height:46px; border-radius:50%; color:#07182e }
+#play:hover { background:var(--cyan) }
+#play svg { fill:currentColor; stroke-width:1 }
+.progress { position:relative; height:48px; margin-top:20px; --pct:19.44% }
+#bars { position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between;
+  background:linear-gradient(90deg,var(--cyan) var(--pct),#5a779f var(--pct)); overflow:hidden }
+#bars i { width:3px; border-radius:3px; background:var(--cyan) }
+#bars.ready { background:none }
+#bars i.past { background:#6480a7 }
+.progress input { position:absolute; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:pointer }
+.progress:focus-within { outline:1px solid var(--cyan); outline-offset:4px }
+.time { font:500 .81rem var(--mono); margin-top:8px; color:#aec0df }
+.time output { color:var(--cyan) }
+.demo-foot { margin-top:18px; border-top:1px solid #aacaef29; padding-top:17px; gap:8px }
+#message { font-size:.88rem; color:#c3d3eb }
+#rewind { display:flex; align-items:center; gap:7px; padding:8px 14px; font-weight:670; font-size:.94rem;
+  border-radius:18px; background:#2dd8ff19; color:#7beaff; border:1px solid #68e9ff47; white-space:nowrap }
+#rewind:hover { background:#3ee1ff30 }
+.block { border-top:1px solid var(--line); padding:80px 0 }
+.section-head,.grid { display:grid; grid-template-columns:1fr 1fr; gap:24px }
+.section-head { align-items:end }
+.section-head>p { max-width:510px; font-size:1.05rem }
+.eyebrow { margin-bottom:14px }
+.grid { margin:40px 0 28px }
+article { padding:32px; background:linear-gradient(110deg,#0f1d35,#0b1425); border-radius:20px; border:1px solid var(--line) }
+.player-head { gap:16px }
+.symbol { display:grid; place-items:center; width:46px; height:46px; border-radius:14px; background:#1b3551; color:#68e6ff }
+.symbol svg { width:24px; height:24px }
+article+article .symbol { color:#a4bafd; background:#1e2c53 }
+ul { padding:0; margin:24px 0 0; list-style-type:none }
+li { position:relative; margin:10px 0; padding-left:20px; color:#c3cfe4 }
+li::before { content:""; width:5px; height:5px; background:var(--cyan); position:absolute; left:1px; top:.65em; border-radius:50% }
+details { border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding:19px 0 }
+summary { display:flex; justify-content:space-between; align-items:center; font-weight:600; cursor:pointer; gap:20px; list-style:none }
+summary::after { content:"+"; color:var(--cyan); font-size:1.6rem; font-weight:400; line-height:1 }
+summary::-webkit-details-marker { display:none }
+details[open] summary::after { content:"−" }
+details p { margin:14px 0 6px; max-width:850px }
+.lesson { align-items:center; grid-template-columns:1fr 1.17fr; gap:9% }
+.lesson p { margin:18px 0; line-height:1.72 }
+.up { display:inline-block; font-weight:600; color:var(--cyan); margin-top:8px }
+.up:hover { text-decoration:underline }
+.editor { min-width:0; border-radius:18px; overflow:hidden; background:var(--panel); border:1px solid #23446a }
+.editor-top { color:#c6d4ed; padding:14px 22px; border-bottom:1px solid var(--line); font:500 .85rem var(--mono) }
+.editor-top button { color:var(--cyan); font-size:.8rem }
+pre { padding:20px 24px; color:#cad8ed; overflow:auto; max-width:100% }
+code { font-family:var(--mono); font-size:.88rem; line-height:1.62 }
+code span,code b { color:#4cdcfc; font-weight:550 }
+code i { color:#8de3bf; font-style:normal }
+code strong { color:#cda3ff; font-weight:500 }
+code em { color:#fdb48f; font-style:normal }
+footer { border-top:1px solid var(--line); padding:32px 0; gap:28px; color:var(--muted); font-size:.86rem }
+footer .brand { font-size:1.14rem; color:var(--ink); margin-right:auto }
+@media (max-width:1050px) {
+  .intro { min-height:590px }
+  .player { padding-top:21vw }
+  .lead { max-width:405px }
+  .lesson { gap:4% }
+}
+@media (max-width:830px) {
+  .intro { grid-template-columns:100%; gap:44px; padding:52px 0 66px }
+  h1 { font-size:clamp(2.65rem,10.8vw,5rem) }
+  .lead { max-width:510px; margin:auto }
+  .copy { text-align:center }
+  .links { justify-content:center }
+  .player { padding-top:min(46vw,235px) }
+  .ocean { top:48% }
+  .ocean svg { mask-image:none }
+  .hero { background:radial-gradient(ellipse 70% 45% at 50% 75%,#1238799e,transparent) }
+  .section-head,.grid { grid-template-columns:100%; gap:22px }
+  nav { gap:22px }
+  .block { padding:54px 0 }
+  .grid { margin:28px 0 }
+}
+@media (max-width:620px) {
+  .shell { width:90vw }
+  header { height:70px }
+  .brand { font-size:1.25rem; gap:7px }
+  .brand img { width:31px }
+  nav a:not(.github),footer span { display:none }
+  .github { font-size:.84rem; padding:7px 12px }
+  .small { max-width:290px; margin:18px auto 0 }
+  .lead { font-size:1.01rem }
+  .links { gap:17px; font-size:.88rem }
+  .links .primary { padding:13px 18px; gap:10px }
+  .record { width:85%; left:7.5% }
+  .deck { padding:18px 20px; border-radius:22px }
+  #message { font-size:.79rem }
+  .intro { gap:32px }
+  article { padding:24px 20px }
+  .editor-top,pre { padding:14px }
+  .lesson pre code { font-size:clamp(.67rem,2.6vw,.83rem) }
+  .lesson pre { overflow:auto }
+  h3 { font-size:1.32rem }
+}
+@media (max-width:375px) {
+  .links { flex-wrap:wrap }
+  .deck { padding:16px }
+  #rewind { padding:7px 10px }
+  .player-head { gap:10px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  html { scroll-behavior:smooth }
+  .record { animation:spin 18s linear infinite paused }
+  .playing .record { animation-play-state:running }
+  @keyframes spin { to { transform:rotate(1turn) } }
+}
