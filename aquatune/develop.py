@@ -133,14 +133,14 @@ def test_plugin(root, press=None):
     with TemporaryDirectory() as temp:
         try:
             script = pkg.files["main"].decode("utf-8-sig")
-            plugin = Extension(Store(Path(temp)), "demo", script, {})
+            plugin = Extension(Store(Path(temp)), "demo", script, state, source=pkg.meta["source"])
             first = plugin.step(state)
             if first.get("errors"):
                 raise Error("Plugin test failed: " + first["errors"][0])
             if press is not None:
                 if not 1 <= press <= len(first["labels"]):
                     raise Error(f"Button {press} unavailable. Actions: {first['labels']}")
-                result = plugin.step(state, press - 1)
+                result = plugin.step(state, first["controls"][press - 1])
                 if result.get("errors"):
                     raise Error("Plugin test failed: " + result["errors"][0])
                 result["commands"] = first["commands"] + result["commands"]
@@ -154,4 +154,5 @@ def test_plugin(root, press=None):
             raise
         except Exception as exc:
             raise Error(f"Plugin test failed: {exc}") from None
+    result.pop("controls", None)
     print(json.dumps(result, ensure_ascii=False, indent=2))

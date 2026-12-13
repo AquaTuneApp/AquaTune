@@ -7,7 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import __version__, clients, market, panel, themes
+from . import __version__, clients, market, themes
 from .core import Error, Store, config_dir
 
 
@@ -34,10 +34,6 @@ def parser():
         command.add_argument("directory", type=Path, nargs="?", default=Path("."))
     desktop = commands.add_parser("open", help="open Marketplace inside Spotifast")
     desktop.add_argument("url", nargs="?", choices=["aquatune://marketplace", "aquatune://marketplace/"])
-    run = commands.add_parser("run", help="open the Marketplace and Spotifast extension panel")
-    run.add_argument(
-        "--no-open", action="store_true", help="print the private URL without opening a browser"
-    )
     web = commands.add_parser("web", help="open an enabled web extension with Spotifast")
     web.add_argument("id")
     web.add_argument("--owner", type=int, help=argparse.SUPPRESS)
@@ -144,12 +140,10 @@ def execute(args):
 
         return respond(store, args)
     if cmd in ("open", None):
-        return panel.desktop(store, args)
+        return clients.desktop(store, args)
     if cmd == "setup":
         print(clients.setup(store, args.spotify_path))
         return
-    if cmd == "run":
-        return panel.run(store, args)
     if cmd == "status":
         print("AquaTune", __version__, "•", store.root)
         print("Spotify UI", clients.spotify_root(args.spotify_path) or "not found")
@@ -179,8 +173,14 @@ def execute(args):
     elif cmd == "import":
         migrate(store, args.directory)
     elif cmd in ("enable", "disable", "remove"):
-        store.change(args.id, cmd)
-        print(f"{args.id}: {cmd} done. Reload the panel or reapply to Spotify.")
+        store.change(
+            args.id,
+            cmd,
+            apply_theme=lambda profile: clients.reset_palette(
+                store, clients.fast_config(args.spotifast_config), profile
+            ),
+        )
+        print(f"{args.id}: {cmd} done. Reapply to share changes with Spotify.")
     elif cmd == "theme":
         if args.id:
             themes.select(store, args.id, args.scheme)
@@ -210,19 +210,21 @@ def execute(args):
 
 def main():
     if sys.platform == "win32" and sys.argv[1:2] == ["_integrate"]:
-        from .windows import integrate
+        from .windows import deploy, integrate
 
-        if (
-            sys.argv[2:] not in (["install"], ["remove"])
-            or Path(sys.executable).name.lower() != "aquatune.exe"
-        ):
+        if Path(sys.executable).name.lower() != "aquatune.exe":
             return 1
-        integrate(sys.argv[2] == "install")
+        if len(sys.argv) == 6 and sys.argv[2] == "deploy":
+            deploy(Path(sys.executable).parent, Path(sys.argv[3]), Path(sys.argv[4]), sys.argv[5] == "1")
+        elif len(sys.argv) == 4 and sys.argv[2] in ("install", "remove"):
+            integrate(sys.argv[2] == "install", Path(sys.argv[3]))
+        else:
+            return 1
         return 0
-    if len(sys.argv) == 4 and sys.argv[1] == "_restart":
+    if len(sys.argv) in (4, 7) and sys.argv[1] == "_restart":
         import time
 
-        pid, binary = sys.argv[2:]
+        pid, binary = sys.argv[2:4]
         if (
             not pid.isdecimal()
             or Path(binary).name.lower() != clients.fast_name()
@@ -232,6 +234,20 @@ def main():
         for _ in range(200):
             if clients.process_image(int(pid)) != Path(binary):
                 time.sleep(0.8)
+                if len(sys.argv) == 7:
+                    home, config, ticket = sys.argv[4:]
+                    store = Store(Path(home))
+                    try:
+                        market.finish(
+                            store,
+                            ticket,
+                            True,
+                            apply_theme=lambda profile: clients.fast_changes(
+                                store, Path(config), profile
+                            ),
+                        )
+                    except (Error, OSError, ValueError) as exc:
+                        print(f"Theme still in Downloads: {exc}", file=sys.stderr)
                 if sys.platform == "win32":
                     import subprocess
 

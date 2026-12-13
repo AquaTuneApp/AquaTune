@@ -2,7 +2,7 @@
 /** AquaTune API v1. Available globally before the entry script runs. */
 declare namespace AquaTune {
   type Client = "spotify" | "spotifast";
-  type Mode = "native" | "web" | "panel";
+  type Mode = "native" | "web";
   type Feature = "player" | "events" | "settings" | "notify" | "ui.button" | "ui.page" | "dom";
   type PlayerEvent = "track" | "playback" | "progress" | "volume";
   type Dispose = () => void;

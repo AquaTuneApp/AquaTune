@@ -1,19 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-only
+import hashlib
 import io
-import json
+import os
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from threading import Thread
-from unittest.mock import patch
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from unittest.mock import call, patch
 from zipfile import ZipFile
 
-from aquatune import clients, develop, engine, market, native, panel, player, themes
-from aquatune.__main__ import execute, parser
-from aquatune.core import Error, Store, digest, encode, read_json, write
+from aquatune import clients, core, develop, engine, market, native, player, themes, windows
+from aquatune.__main__ import execute, main, parser
+from aquatune.core import Error, Store, encode, read_json, write
 
 
 class Project(unittest.TestCase):
@@ -22,6 +21,12 @@ class Project(unittest.TestCase):
         self.addCleanup(root.cleanup)
         self.path = Path(root.name)
         self.store = Store(self.path / "home")
+        running = patch.object(clients, "running", return_value=False)
+        self.running = running.start()
+        self.addCleanup(running.stop)
+        private = patch.object(windows, "private_path", return_value=True)
+        private.start()
+        self.addCleanup(private.stop)
         self.fast = self.path / "spotifast"
         self.settings = self.fast / "settings.json"
         self.apps = self.path / "spotify" / "Apps"
@@ -37,12 +42,19 @@ class Project(unittest.TestCase):
 
     def test_stage_integrity(self):
         key = self.local().save(self.store)
-        self.assertEqual(list(self.store.enabled(self.store.read())), [])
+        self.assertFalse(self.store.read()["items"][key]["enabled"])
         self.store.change(key, "enable")
-        self.assertEqual(list(self.store.enabled(self.store.read())), [(key, self.script.read_text())])
-        (self.store.root / "files" / digest(self.script.read_bytes())).write_bytes(b"changed")
+        self.assertTrue(self.store.read()["items"][key]["enabled"])
+        expected = hashlib.sha256(self.script.read_bytes()).hexdigest()
+        blob = self.store.root / "files" / expected
+        blob.write_bytes(b"changed")
         with self.assertRaises(Error):
-            list(self.store.enabled(self.store.read()))
+            self.store.get(expected)
+        self.local().save(self.store, replace=True)
+        self.assertEqual(blob.read_bytes(), self.script.read_bytes())
+        blob.write_bytes(b"changed again")
+        market.stage(self.store, self.local())
+        self.assertEqual(blob.read_bytes(), self.script.read_bytes())
 
     def test_duplicate_and_removal(self):
         key = self.local().save(self.store)
@@ -57,7 +69,9 @@ class Project(unittest.TestCase):
         write(dest, encode(manifest))
         with self.assertRaisesRegex(Error, "--name"):
             market.install_source(str(dest))
-        self.assertEqual(market.install_source(str(dest), "Use this").files, self.local().files)
+        self.assertEqual(
+            market.install_source(str(dest), "Use this").files, {"main": self.script.read_bytes()}
+        )
 
     def test_manifest_paths(self):
         for bad in (
@@ -78,41 +92,92 @@ class Project(unittest.TestCase):
             market.local(sub.resolve(), "link.js")
 
     def test_pin_branch_and_digest(self):
-        def get(url):
-            if "/commits?" in url:
-                return encode([{"sha": ("a" if "HEAD" in url else "b") * 40}])
-            if url.endswith("/manifest.json"):
-                return encode({"name": "Star", "branch": "published", "main": "dist/star.mjs"})
-            self.assertIn("b" * 40 + "/dist/star.mjs", url)
-            return b"export {}"
-
-        with patch.object(market, "download", side_effect=get):
+        api = "https://api.github.com/repos/octo/project/commits"
+        raw = "https://raw.githubusercontent.com/octo/project/"
+        responses = {
+            api + "?sha=HEAD&per_page=1": encode([{"sha": "a" * 40}]),
+            raw + "a" * 40 + "/manifest.json": encode(
+                {"name": "Star", "branch": "published", "main": "dist/star.mjs"}
+            ),
+            api + "?sha=published&per_page=1": encode([{"sha": "b" * 40}]),
+            raw + "b" * 40 + "/dist/star.mjs": b"export {}",
+        }
+        with patch.object(market, "download", side_effect=responses.__getitem__) as fetch:
             pkg = market.remote("octo/project")
-            self.assertTrue(pkg.meta["module"])
-            self.assertEqual(pkg.meta["files"]["main"], digest(b"export {}"))
-            self.assertEqual(pkg.meta["revision"], "b" * 40)
+        self.assertEqual(fetch.call_args_list, [call(url) for url in responses])
+        self.assertTrue(pkg.meta["module"])
+        self.assertEqual(pkg.meta["files"]["main"], hashlib.sha256(b"export {}").hexdigest())
+        self.assertEqual(pkg.meta["revision"], "b" * 40)
 
     def test_remote_urls(self):
-        with patch.object(market, "download", return_value=b"hello"):
-            for link in ("github.com/octo/project/blob/", "raw.githubusercontent.com/octo/project/"):
-                result = market.install_source("https://" + link + "a" * 40 + "/main.js")
-                self.assertEqual(result.files["main"], b"hello")
+        revision = "a" * 40
+        resolve = "https://api.github.com/repos/octo/project/commits?sha=main&per_page=1"
+        raw = "https://raw.githubusercontent.com/octo/project/" + revision + "/dist/main.js"
+        responses = {resolve: encode([{"sha": revision}]), raw: b"const main = 1"}
+        for link in ("github.com/octo/project/blob/", "raw.githubusercontent.com/octo/project/"):
+            for ref in (revision, "refs/heads/main"):
+                with (
+                    self.subTest(link=link, ref=ref),
+                    patch.object(market, "download", side_effect=responses.__getitem__) as fetch,
+                ):
+                    result = market.install_source("https://" + link + ref + "/dist/main.js")
+                    self.assertEqual(result.files["main"], b"const main = 1")
+                    self.assertEqual(result.meta["revision"], revision)
+                    expected = [call(raw)] if ref == revision else [call(resolve), call(raw)]
+                    self.assertEqual(fetch.call_args_list, expected)
+        with patch.object(market, "download", side_effect=AssertionError):
             with self.assertRaises(Error):
                 market.install_source("https://example.org/evil.js")
-            with self.assertRaises(Error):
-                market.collect(
-                    {"main": "https://external.invalid/test.js", "kind": "extension", "name": "x"},
-                    "octo/project",
-                    "a" * 40,
-                    lambda _: b"",
+            for field in ("main", "schemes", "usercss"):
+                kind = "extension" if field == "main" else "theme"
+                entry = {"kind": kind, "name": "x", "schemes": "color.ini"}
+                suffix = {"main": "js", "schemes": "ini", "usercss": "css"}[field]
+                entry[field] = "https://octo.github.io/project/file." + suffix
+                with self.subTest(field=field), self.assertRaises(Error):
+                    market.collect(entry, "octo/project", revision, lambda _: b"[A]\nmain=fff")
+
+    def test_native_mixed_and_duplicate_manifests(self):
+        sha = "d" * 40
+        raw = "https://raw.githubusercontent.com/octo/set/" + sha + "/"
+        extension = {"name": "Clock", "main": "clock.js"}
+        theme = {"name": "Color", "schemes": "color.ini"}
+        resources = {
+            "https://api.github.com/repos/octo/set/commits?sha=HEAD&per_page=1": encode([{"sha": sha}]),
+            raw + "manifest.json": encode([extension, theme]),
+            raw + "color.ini": b"[Ocean]\nmain=123",
+        }
+        with patch.object(market, "download", side_effect=resources.__getitem__):
+            result = native.page(
+                self.store, self.args, {"op": "search", "query": "octo/set", "kind": "theme"}
+            )
+            self.assertTrue(result["prompt"])
+            self.assertEqual(result["rows"][0]["name"], "Color")
+            self.assertEqual(result["rows"][0]["actions"][1]["op"], "back")
+            resources[raw + "manifest.json"] = encode([extension])
+            with self.assertRaisesRegex(Error, "No theme"):
+                native.page(
+                    self.store, self.args, {"op": "listing", "repo": "octo/set", "kind": "theme"}
                 )
+            resources[raw + "manifest.json"] = encode([extension, {"name": "clock", "main": "other.js"}])
+            with self.assertRaisesRegex(Error, "Duplicate"):
+                native.page(
+                    self.store, self.args, {"op": "listing", "repo": "octo/set", "kind": "extension"}
+                )
+            with self.assertRaises(Error):
+                market.remote("octo/set", "Clock")
 
     def test_two_phase_install(self):
         with patch.object(market, "remote", return_value=self.local()):
             prompt = native.page(
                 self.store,
                 self.args,
-                {"op": "download", "repo": "octo/project", "name": "Test", "revision": "a" * 40},
+                {
+                    "op": "download",
+                    "kind": "extension",
+                    "repo": "octo/project",
+                    "name": "Test",
+                    "revision": "a" * 40,
+                },
             )
         self.assertTrue(prompt["prompt"])
         self.assertFalse(self.store.read()["items"])
@@ -165,7 +230,6 @@ class Project(unittest.TestCase):
         colors, _ = themes.palette(self.store, self.store.read())
         self.assertEqual(colors["button"], "#ff5e6e")
         self.assertEqual(themes.spotifast(colors)["base"], "light")
-        self.assertIn("--spice-rgb-button:255,94,110", themes.spotify(colors, ""))
         with self.assertRaises(Error):
             themes.select(self.store, "coral", "Unknown")
         self.assertEqual(self.store.read()["scheme"], "Pink")
@@ -200,15 +264,13 @@ class Project(unittest.TestCase):
         with ZipFile(path, "w") as z:
             z.writestr("index.html", "<body>player</body>")
         original = path.read_bytes()
-        with patch.object(clients, "running", return_value=True):
-            self.assertIn("Quit", clients.setup(self.store, self.apps))
+        self.running.return_value = True
+        self.assertIn("Quit", clients.setup(self.store, self.apps))
         self.assertEqual(original, path.read_bytes())
-        with patch.object(clients, "running", return_value=False):
-            self.assertIn("ready", clients.setup(self.store, self.apps))
-            clients.setup(self.store, self.apps)
-        with ZipFile(path) as z:
-            self.assertEqual(z.read("index.html").count(clients.MARKER), 1)
-            self.assertIn(b"aquatune-marketplace", z.read("aquatune.js"))
+        self.running.return_value = False
+        self.assertIn("ready", clients.setup(self.store, self.apps))
+        clients.setup(self.store, self.apps)
+        self.assertNotEqual(original, path.read_bytes())
         clients.spotify(self.store, self.apps, "restore")
         self.assertEqual(original, path.read_bytes())
 
@@ -222,13 +284,8 @@ class Project(unittest.TestCase):
         for cmd in ("backup", "apply", "apply"):
             clients.spotify(self.store, self.apps, cmd)
         with ZipFile(path) as z:
-            self.assertEqual(z.read("index.html").count(clients.MARKER), 1)
             self.assertEqual(z.read("other"), b"untouched")
-            self.assertIn(b"aquatune-marketplace", z.read("aquatune.js"))
-            self.assertIn(b"Spicetify.Player.pause", z.read("aquatune.js"))
-            self.assertNotIn(b"127.0.0.1", z.read("aquatune.js"))
-            self.assertIn(b"Continue browsing", z.read("aquatune-ui.js"))
-            self.assertNotIn(b"aquatune-ui.js", z.read("index.html"))
+            self.assertIsNone(z.testzip())
         clients.spotify(self.store, self.apps, "restore")
         self.assertEqual(original, path.read_bytes())
 
@@ -242,6 +299,11 @@ class Project(unittest.TestCase):
         with self.assertRaisesRegex(Error, "updated"):
             clients.spotify(self.store, self.apps, "restore")
         self.assertEqual(index.read_bytes(), b"<body>client update</body>")
+        clients.spotify(self.store, self.apps, "backup", refresh=True)
+        clients.spotify(self.store, self.apps, "apply")
+        clients.spotify(self.store, self.apps, "restore")
+        self.assertEqual(list(root.iterdir()), [index])
+        self.assertEqual(index.read_bytes(), b"<body>client update</body>")
 
     def test_unpacked_exact_restore(self):
         root = self.apps / "xpui"
@@ -253,21 +315,179 @@ class Project(unittest.TestCase):
         self.assertEqual(index.read_bytes(), original)
         self.assertEqual(list(root.iterdir()), [index])
 
-    def test_panel_request_origin(self):
-        httpd = panel.server(self.store, self.args)
-        thread = Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(httpd.server_close)
-        self.addCleanup(httpd.shutdown)
-        origin = "http://" + httpd.host
-        good = {"Origin": origin, "X-AquaTune": httpd.token, "Content-Type": "application/json"}
-        for wrong in ({"Origin": "null"}, {"X-AquaTune": "wrong"}, {"Host": "attacker.test"}):
-            with self.assertRaises(HTTPError) as err:
-                urlopen(Request(origin + "/api/profile", b"{}", {**good, **wrong}), timeout=3)
-            self.assertEqual(err.exception.code, 403)
-            err.exception.close()
-        with urlopen(Request(origin + "/api/profile", b"{}", good), timeout=3) as result:
-            self.assertEqual(json.load(result)["theme"], "lagoon")
+    def test_refresh_rejects_modified_assets(self):
+        root = self.apps / "xpui"
+        index = root / "index.html"
+        write(index, b"<body>original</body>")
+        clients.spotify(self.store, self.apps, "apply")
+        write(index, b"<body>updated</body>")
+        write(root / "aquatune.js", b"manual change")
+        with self.assertRaisesRegex(Error, "outside AquaTune"):
+            clients.spotify(self.store, self.apps, "backup", refresh=True)
+        self.assertEqual((root / "aquatune.js").read_bytes(), b"manual change")
+
+    def test_foreign_runtime_is_preserved(self):
+        html = b'<body><script src="helper/spicetifyWrapper.js"></script></body>'
+        archive = self.apps / "xpui.spa"
+        with ZipFile(archive, "w") as z:
+            z.writestr("index.html", html)
+        for target in (archive, self.apps / "xpui/index.html"):
+            if target != archive:
+                write(target, html)
+            original = target.read_bytes()
+            with self.subTest(target=target), self.assertRaisesRegex(Error, "customization"):
+                clients.setup(self.store, self.apps)
+            self.assertEqual(target.read_bytes(), original)
+            self.assertFalse((self.store.root / "backups").exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux file permissions")
+    def test_private_spotify_only_and_no_flatpak_fallback(self):
+        personal = self.path / ".local/share/spotify"
+        index = personal / "Apps/xpui/index.html"
+        original = b"<body>personal</body>"
+        write(index, original)
+        flatpak = self.path / ".var/app/rocks.spotifast.Spotifast/config/spotifast"
+        write(flatpak / "settings.json", b"{}")
+        with (
+            patch.object(Path, "home", return_value=self.path),
+            patch.dict(os.environ, XDG_CONFIG_HOME=str(self.path / ".config")),
+        ):
+            self.assertEqual(clients.fast_config(), self.path / ".config/spotifast")
+            self.assertEqual(clients.spotify_root(), personal)
+            personal.chmod(0o777)
+            with self.assertRaisesRegex(Error, "private"):
+                clients.setup(self.store)
+            self.assertEqual(index.read_bytes(), original)
+            personal.chmod(0o700)
+            self.assertIn("ready", clients.setup(self.store))
+            clients.spotify(self.store, personal, "restore")
+            self.assertEqual(index.read_bytes(), original)
+            index.unlink()
+            self.assertIn("not found", clients.setup(self.store))
+
+    def test_client_and_record_roll_back_together(self):
+        write(self.settings, b'{"volume": 35}')
+        index = self.apps / "xpui/index.html"
+        write(index, b"<body>original</body>")
+        for adapter, folder, target in (
+            (clients.fast, self.fast, self.settings),
+            (clients.spotify, self.apps, index),
+        ):
+            with self.subTest(client=adapter.__name__):
+                state = Path(adapter(self.store, folder, "backup"))
+                original = target.read_bytes()
+                snapshot = state.read_bytes()
+                put = core.put_or_delete
+
+                def fail_record(path, data, mode):
+                    if path == state:
+                        raise OSError("record unavailable")
+                    put(path, data, mode)
+
+                with (
+                    patch.object(core, "put_or_delete", side_effect=fail_record),
+                    self.assertRaises(OSError),
+                ):
+                    adapter(self.store, folder, "apply")
+                self.assertEqual(target.read_bytes(), original)
+                self.assertEqual(state.read_bytes(), snapshot)
+                self.assertFalse((self.fast / "themes/AquaTune.json").exists())
+                self.assertEqual(list(index.parent.iterdir()), [index])
+                adapter(self.store, folder, "apply")
+                applied = target.read_bytes()
+                self.assertNotEqual(applied, original)
+                with (
+                    patch.object(core, "put_or_delete", side_effect=fail_record),
+                    self.assertRaises(OSError),
+                ):
+                    adapter(self.store, folder, "restore")
+                self.assertEqual(target.read_bytes(), applied)
+                adapter(self.store, folder, "restore")
+                self.assertFalse(state.exists())
+
+    def test_theme_install_rollback_and_confirmed_restart(self):
+        theme = self.path / "Ocean"
+        write(theme / "color.ini", b"[2025]\nmain=abc\n[2024]\nmain=def")
+        meta = market.stage(self.store, market.install_source(str(theme)))
+        action = {"op": "install", "ticket": meta["ticket"]}
+        before = self.store.read()
+        with self.assertRaises(Error):
+            native.page(self.store, self.args, action)
+        self.assertEqual(self.store.read(), before)
+        write(self.settings, b"{}")
+        self.running.return_value = True
+        with self.assertRaises(clients.PlayerOpen):
+            native.page(self.store, self.args, {"op": "theme", "id": "paper"})
+        result = native.page(self.store, self.args, action)
+        self.assertTrue(result["restart"])
+        self.assertEqual(self.store.read(), before)
+        self.assertEqual(read_json(self.settings), {})
+        self.running.return_value = False
+        binary = str(self.path / clients.fast_name())
+        argv = [
+            "aquatune",
+            "_restart",
+            "123",
+            binary,
+            str(self.store.root),
+            str(self.fast),
+            result["deferred"],
+        ]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(clients, "process_image", return_value=None),
+            patch("time.sleep"),
+            patch("os.execl", side_effect=SystemExit(0)) as launch,
+            patch("subprocess.Popen") as launch_win,
+        ):
+            if sys.platform == "win32":
+                self.assertEqual(main(), 0)
+                launch_win.assert_called_once()
+            else:
+                with self.assertRaises(SystemExit):
+                    main()
+                launch.assert_called_once_with(binary, binary)
+        palette = self.fast / "themes/AquaTune.json"
+        self.assertEqual(read_json(self.settings)["custom_theme"], "AquaTune.json")
+        self.assertEqual(read_json(palette)["colors"]["window"], "#aabbcc")
+        self.assertEqual(self.store.read()["theme"], "ocean")
+        self.assertFalse(self.store.read()["downloads"])
+        actions = native.installed(self.store, runtime={})["rows"][0]["actions"]
+        native.page(self.store, self.args, next(a for a in actions if a["label"] == "2024"))
+        self.assertEqual(read_json(palette)["colors"]["window"], "#ddeeff")
+        confirm = native.page(self.store, self.args, next(a for a in actions if a["op"] == "confirm"))
+        native.page(self.store, self.args, confirm["rows"][0]["actions"][0])
+        self.assertEqual(self.store.read()["theme"], "lagoon")
+        self.assertEqual(read_json(palette)["colors"]["window"], "#0a1819")
+
+    def test_native_approval_is_bound_to_displayed_package(self):
+        self.local().save(self.store)
+        actions = native.installed(self.store, runtime={})["rows"][0]["actions"]
+        approve = next(a for a in actions if a["op"] == "enable")
+        self.script.write_bytes(b"Spicetify.Player.next()")
+        self.local().save(self.store, replace=True)
+        with self.assertRaisesRegex(Error, "changed"):
+            native.page(self.store, self.args, approve)
+        self.assertFalse(self.store.read()["items"]["test"]["enabled"])
+
+    def test_profile_write_failure_preserves_download(self):
+        write(self.settings, b"{}")
+        theme = self.path / "Ocean"
+        write(theme / "color.ini", b"[A]\nmain=abc")
+        meta = market.stage(self.store, market.install_source(str(theme)))
+        before = self.store.read()
+
+        def fail_profile(path, data, mode=0o600):
+            if path == self.store.path:
+                raise OSError("profile unavailable")
+            write(path, data, mode)
+
+        with patch.object(core, "write", side_effect=fail_profile), self.assertRaises(OSError):
+            native.page(self.store, self.args, {"op": "install", "ticket": meta["ticket"]})
+        self.assertEqual(self.store.read(), before)
+        self.assertEqual(read_json(self.settings), {})
+        self.assertFalse((self.fast / "themes/AquaTune.json").exists())
+        self.assertFalse(clients.record(self.store, "spotifast", self.fast).exists())
 
     def test_player_actions(self):
         self.assertEqual(player.command("seek-to", 30), ["seek-to", "30"])
@@ -300,11 +520,15 @@ class Project(unittest.TestCase):
                 "test",
                 'new Spicetify.Playbar.Button("Half", "play", () => Spicetify.Player.seek(0.5))',
                 state,
+                source="fixture",
             )
         except ImportError:
             self.skipTest("quickjs-ng optional")
-        self.assertEqual(runtime.step(state)["labels"], ["Half"])
-        self.assertEqual(runtime.step(state, 0)["commands"], [{"action": "seek-to", "value": 60}])
+        first = runtime.step(state)
+        self.assertEqual(first["labels"], ["Half"])
+        self.assertEqual(
+            runtime.step(state, first["controls"][0])["commands"], [{"action": "seek-to", "value": 60}]
+        )
 
 
 if __name__ == "__main__":

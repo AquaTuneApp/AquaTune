@@ -30,7 +30,7 @@ The package under test is [Spikerko/spicy-lyrics](https://github.com/Spikerko/sp
 
 The installed Linux Spotify Desktop displayed the original wand button. The plugin requested Session and AuthorizationAPI, which are unavailable in AquaTune. Verification still requires lyrics delivery, timed highlighting, seeking and switching tracks.
 
-In WebKit under AquaTune's origin the service allowed browser access only from `https://xpui.app.spotify.com`. The [service terms](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/terms.md) describe third-party restrictions. The authors also have an [invitation-based developer API](https://developers.spicylyrics.org/). The [privacy notice](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/privacy.md) describes use of a Spotify token. AquaTune does not extract one. Spotifast's [built-in lyrics](https://spotifast.rocks/using-spotifast/#lyrics) remain a separate feature.
+In WebKit under AquaTune's origin the service allowed browser access only from `https://xpui.app.spotify.com`. The [service terms](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/terms.md) describe third-party restrictions. The authors also have an [invitation-based developer API](https://developers.spicylyrics.org/). The [privacy notice](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/privacy.md) describes use of a Spotify token. AquaTune does not extract one. Spicy Lyrics uses the ordinary package review flow. Support remains unverified. Spotifast's [built-in lyrics](https://spotifast.rocks/using-spotifast/#lyrics) remain a separate feature.
 
 ## Verification and limits
 

@@ -3,36 +3,15 @@
 const $ = selector => document.querySelector(selector);
 const $$ = selector => document.querySelectorAll(selector);
 const iconPaths = {
-  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-  box: "M3 8h18v12H3z M2 4h20v4H2z M10 12h4",
-  palette: "M20 14c-2 2-6-1-6 2s3 5-2 5a9 9 0 1 1 8-7 M7 12v.4 M9 8v.4 M14 7v.4 M17 10v.4",
-  wave: "M3 10v4 M8 5v14 M13 2v20 M18 7v10 M22 10v4",
   upload: "M12 16V3 M6 9l6-6 6 6 M4 15v5h16v-5",
   search: "M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0 M16 16l5 5",
-  back: "M18 5 7 12l11 7z M5 5v14", next: "M6 5l11 7-11 7z M19 5v14",
-  play: "M7 4v16l13-8z", pause: "M7 5h3v14H7z M15 5h3v14h-3z"
 };
 function icon(el, name) {
-  const solid = ["play","pause","back","next"].includes(name);
-  el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="' +
-    (solid ? "currentColor" : "none") + '"><path d="' + iconPaths[name] + '"/></svg>';
+  el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="' + iconPaths[name] + '"/></svg>';
 }
 for (const el of $$("[data-icon]")) icon(el, el.dataset.icon);
 
-const embedded = window !== window.parent && !!window.parent.AquaTuneCatalog;
-if (embedded) {
-  document.body.classList.add("embedded");
-  $('[data-tab="snippets"]').hidden = false;
-  const nav = $("nav");
-  const bar = document.createElement("div");
-  bar.className = "tabs";
-  bar.append($(".switch"), nav);
-  $("header").after(bar);
-  $("header").prepend($(".brand svg"));
-  $("aside").hidden = true;
-  $('[data-tab="store"]').hidden = true;
-  $('[data-tab="themes"]').textContent = "Color schemes";
-  $("header small").textContent = "AquaTune";
+{
   const frameHost = window.parent.document.documentElement;
   for (const key of ["main","card","text","subtext","button"]) {
     const color = getComputedStyle(frameHost).getPropertyValue("--spice-" + key);
@@ -47,20 +26,7 @@ if (embedded) {
       parent.postMessage({type:"aquatune-leave"}, window.origin);
   });
 }
-let token = location.hash.slice(1);
-try { token ||= sessionStorage.getItem("sfToken"); } catch {}
-if (token && !embedded) {
-  try { sessionStorage.setItem("sfToken", token); } catch {}
-  history.replaceState(null, "", location.pathname + location.search);
-}
-async function api(method, data = {}) {
-  if (embedded) return window.parent.AquaTuneCatalog.request(method,data);
-  const result = await fetch("/api/" + method, {method:"POST", body:JSON.stringify(data),
-    headers:{"X-AquaTune":token || "", "Content-Type":"application/json"}});
-  const body = await result.json();
-  if (!result.ok) throw Error(body.error);
-  return body;
-}
+const api = (method, data = {}) => window.parent.AquaTuneCatalog.request(method,data);
 function node(tag, text, cls) {
   const el = document.createElement(tag);
   if (text) el.textContent = text;
@@ -90,28 +56,26 @@ function failure(e) {
   if (modal.open) content.append(node("p", e.message, "error"));
   else notify(e.message);
 }
-$("#close").onclick = () => modal.close();
-const headings = {snippets:["Snippets","Custom CSS"],store:["Marketplace","Spicetify catalog"], library:["Installed","Your collection"],
-  themes:["Themes","Appearance"], live:["Live panel","Spotifast extensions"]};
+let dialogGeneration = 0;
+function dismiss() {
+  dialogGeneration++;
+  modal.close();
+}
+$("#close").onclick = dismiss;
+modal.oncancel = dismiss;
 function tab(name,scroll = true) {
-  for (const key of Object.keys(headings)) $("#" + key).hidden = key !== name;
+  if (modal.open) dismiss();
+  for (const key of ["store","library","themes","snippets"]) $("#" + key).hidden = key !== name;
   for (const el of $$("[data-tab]")) el.classList.toggle("chosen", el.dataset.tab === name);
-  [$("#title").textContent, $("#eyebrow").textContent] = headings[name];
-  if (embedded) {
-    $("#title").textContent = "Marketplace";
-    $("#eyebrow").textContent = "AquaTune";
-    for (const el of $$("[data-kind]")) el.classList.toggle("chosen", name === "store" && el.dataset.kind === kind);
-  }
+  for (const el of $$("[data-kind]")) el.classList.toggle("chosen", name === "store" && el.dataset.kind === kind);
   if (scroll) window.scrollTo(0, 0);
 }
 for (const el of $$("[data-tab]")) el.onclick = () => tab(el.dataset.tab);
 
-let profile, state = {}, kind = "extension", page = 1, generation = 0;
-const frames = new Map();
+let profile, kind = "extension", page = 1, generation = 0;
 async function refresh() {
   profile = await api("profile");
-  if (embedded && $("#snippets").hidden) $("#css-input").value = profile.css || "";
-  $("#version").textContent = "v" + profile.version;
+  if ($("#snippets").hidden) $("#css-input").value = profile.css || "";
   $("#count").textContent = Object.keys(profile.items).length;
   $("#packages").replaceChildren();
   const pending = Object.entries(profile.downloads || {});
@@ -133,7 +97,8 @@ async function refresh() {
     row.append(info);
     if (item.kind === "extension") {
       row.append(button(item.enabled ? "Disable" : "Enable", async () => {
-        if (!item.enabled && !confirm("Trust " + item.name + "? It can control playback and will run inside Spotify after Apply. Only enable code you trust.")) return;
+        if (!item.enabled && !confirm("Trust " + item.name + " from " + item.source + "?\nSHA-256 " +
+          item.files.main + "\nIt can control playback and will run inside Spotify after reload.")) return;
         await api(item.enabled ? "disable" : "enable", {id});
         await refresh();
       }, item.enabled ? "active" : ""));
@@ -147,7 +112,6 @@ async function refresh() {
   }
   if (!pending.length && !Object.keys(profile.items).length) $("#packages").append(node("p","Install from Marketplace or import a local JavaScript file.", "empty"));
   drawThemes();
-  if (!embedded) syncFrames();
 }
 async function saveCSS(value) {
   try {
@@ -186,38 +150,38 @@ function drawThemes() {
     const choose = button(active ? "Selected" : "Select", async () => {
       await api("theme", {id, scheme:select?.value});
       await refresh();
-      notify("Theme selected. Apply it to your client below.");
+      notify("Theme selected. Reload Spotify to apply it.");
     }, active ? "active" : "");
     if (select) select.onchange = () => choose.textContent = "Select";
     tile.append(choose);
     $("#palettes").append(tile);
   }
 }
-for (const el of $$("[data-apply],[data-restore]")) el.onclick = async () => {
-  const client = el.dataset.apply || el.dataset.restore;
-  const action = el.dataset.apply ? "apply" : "restore";
-  if (embedded) {
-    if (confirm("Reload Spotify now? Playback may pause.")) await api("apply");
-    return;
-  }
-  const warning = client === "spotify" && action === "apply"
-    ? "This installs CSS and all enabled scripts inside Spotify. Use only trusted packages." : "Changes the client's local files.";
-  if (!confirm("Quit " + client + " first. " + warning + " Continue?")) return;
-  try {
-    await api(action, {client});
-    notify(client + (action === "apply" ? " updated" : " restored") + ". Reopen the client.");
-  } catch (e) { failure(e); }
+for (const el of $$("[data-apply]")) el.onclick = async () => {
+  if (confirm("Reload Spotify now? Playback may pause.")) await api("apply");
 };
 
-async function inspect(input) {
-  content.replaceChildren(node("h2", "Downloading…"));
+async function dialogRequest(title, action) {
+  const current = ++dialogGeneration;
+  content.replaceChildren(node("h2", title));
   if (!modal.open) modal.showModal();
-  const item = await api("inspect", input);
+  try {
+    const result = await action();
+    if (current === dialogGeneration && modal.open) return result;
+  } catch (error) {
+    if (current === dialogGeneration && modal.open) failure(error);
+  }
+}
+async function inspect(input) {
+  const item = await dialogRequest("Downloading…", async () => {
+    if (input.file) input = {name:input.file.name,code:await input.file.text()};
+    return api("inspect", input);
+  });
+  if (item) promptInstall(item);
   await refresh();
-  if (modal.open) promptInstall(item);
-  else notify("Saved to Installed → Downloads");
 }
 function promptInstall(item) {
+  dialogGeneration++;
   if (!modal.open) modal.showModal();
   content.replaceChildren(node("small","Download complete"),node("h2",item.name),node("p",item.source + " · " + item.kind));
   if (item.revision) content.append(node("code", "Revision " + item.revision));
@@ -225,31 +189,28 @@ function promptInstall(item) {
   for (const note of item.notes) content.append(node("p", note));
   if (item.schemes) content.append(node("p", item.schemes.join(" · ")));
   if (item.kind === "extension") content.append(node("p","Installing enables JavaScript from this author. Only continue if you trust the source.","error"));
-  content.append(node("p",embedded ? "Install now and restart Spotify’s interface? Playback may pause." :
-    "Install and reload the extension panel? The players will keep playing."));
+  content.append(node("p","Install now and restart Spotify’s interface? Playback may pause."));
   const actions = node("div",null,"actions");
-  actions.append(button(embedded ? "Install & restart" : "Install & reload", async () => {
+  actions.append(button("Install & restart", async () => {
     await api("install",{ticket:item.ticket,activate:true});
-    if (embedded) await api("apply",{client:"spotify"});
-    else location.reload();
+    await api("apply");
   },"primary"),button("Continue browsing",() => {
-    modal.close();
+    dismiss();
     tab("store",false);
     notify("Saved to Installed → Downloads");
   }));
   content.append(actions);
 }
-async function listing(repo) {
-  content.replaceChildren(node("h2", repo), node("p","Reading manifest…"));
-  modal.showModal();
-  const {revision,entries} = await api("listing", {repo});
+async function listing(repo, requestedKind) {
+  const result = await dialogRequest("Reading manifest…", () => api("listing", {repo,kind:requestedKind}));
+  if (!result) return;
+  const {revision,entries} = result;
   if (entries.length === 1 && Object.values(profile.items).some(i =>
-    i.name === entries[0].name && i.source.toLowerCase() === repo.toLowerCase())) {
-    modal.close();
+    i.kind === requestedKind && i.name === entries[0].name && i.source.toLowerCase() === repo.toLowerCase())) {
     tab("library");
     return;
   }
-  if (entries.length === 1) return inspect({repo,revision,name:entries[0].name});
+  if (entries.length === 1) return inspect({repo,kind:requestedKind,revision,name:entries[0].name});
   const a = node("a", "View repository ↗");
   a.href = "https://github.com/" + repo + "/tree/" + revision;
   a.target = "_blank";
@@ -259,7 +220,7 @@ async function listing(repo) {
     const row = node("div", null, "row");
     const info = node("div");
     info.append(node("b",entry.name), node("p",entry.description));
-    row.append(info,button("Download", () => inspect({repo, revision, name:entry.name}),"download"));
+    row.append(info,button("Download", () => inspect({repo, kind:requestedKind, revision, name:entry.name}),"download"));
     content.append(row);
   }
 }
@@ -269,7 +230,7 @@ $("#file").onchange = async e => {
   e.target.value = "";
   if (!file) return;
   if (file.size > 4 * 1024 * 1024) return notify("Choose a .js file under 4 MiB");
-  try { await inspect({name:file.name,code:await file.text()}); } catch (err) { failure(err); }
+  try { await inspect({file}); } catch (err) { failure(err); }
 };
 
 // Original record-sleeve illustrations, generated locally for each repository.
@@ -295,8 +256,8 @@ function cover(repo, index) {
 }
 async function search() {
   const query = $("#query").value.trim().replace(/^https:\/\/github.com\//, "").replace(/\/$/, "");
-  if (/^[\w.-]+\/[\w.-]+$/.test(query)) return listing(query).catch(failure);
   const current = ++generation;
+  if (/^[\w.-]+\/[\w.-]+$/.test(query)) return listing(query,kind).catch(failure);
   $("#cards").replaceChildren();
   $("#results").textContent = "Finding repositories…";
   $(".pager").hidden = true;
@@ -312,10 +273,10 @@ async function search() {
       const heading = node("h3",slug.replace(/[-_]+/g," ").replace(/(^| )\w/g,c => c.toUpperCase()));
       heading.title = slug;
       const actions = node("div");
-      const existing = Object.values(profile.items).find(i => i.source.toLowerCase() === repo.toLowerCase() &&
+      const existing = Object.values(profile.items).find(i => i.kind === kind && i.source.toLowerCase() === repo.toLowerCase() &&
         i.name.toLowerCase().replace(/ +/g,"-") === slug.toLowerCase());
       const action = existing ? button("Installed", () => tab("library"), "active") :
-        button("↓ Download", () => listing(repo),"download");
+        button("↓ Download", () => listing(repo,kind),"download");
       actions.append(node("span","★ " + stars.toLocaleString()), action);
       card.append(cover(repo, index++),heading,node("small",owner),node("p",description || repo),actions);
       $("#cards").append(card);
@@ -325,6 +286,7 @@ async function search() {
     $("#next").disabled = items.length < 20 || page === 50;
     $("#page").textContent = "Page " + page;
   } catch (e) {
+    if (current !== generation) return;
     $("#results").textContent = "Catalog unavailable";
     $("#cards").append(node("p",e.message,"empty"));
   }
@@ -339,93 +301,10 @@ for (const el of $$("[data-kind]")) el.onclick = () => {
   page = 1; search();
 };
 
-function syncFrames() {
-  const list = $("#frames");
-  list.querySelector(".empty")?.remove();
-  for (const [source, entry] of frames) {
-    const item = profile.active.find(item => item.id === entry.id);
-    if (!item || item.code !== entry.code) {
-      entry.box.remove();
-      frames.delete(source);
-    }
-  }
-  for (const item of profile.active) {
-    if ([...frames.values()].some(f => f.id === item.id)) continue;
-    const box = node("div",null,"extension");
-    const title = node("b",profile.items[item.id].name);
-    const error = node("p",null,"error");
-    const bindings = node("p");
-    const iframe = node("iframe");
-    iframe.title = title.textContent;
-    iframe.setAttribute("sandbox","allow-scripts");
-    iframe.src = "/frame.html";
-    box.append(title,bindings,error,iframe);
-    list.append(box);
-    frames.set(iframe.contentWindow,{...item, box, iframe, error, bindings, sent:false, times:[]});
-  }
-  if (!frames.size) list.append(node("p",profile.native ? "Extensions are running in Spotifast. Open Marketplace → Installed there for controls." : "Enable an extension in Installed to start it here.","empty"));
-}
-window.addEventListener("message", async event => {
-  const entry = frames.get(event.source);
-  if (!entry || event.origin !== "null" || !event.data) return;
-  const msg = event.data;
-  try {
-    if (msg.type === "ready" && !entry.sent) {
-      entry.sent = true;
-      event.source.postMessage({type:"init", code:entry.code, memory:entry.memory, state, theme:profile.theme},"*");
-    } else if (msg.type === "resize") entry.iframe.height = Math.min(620,Math.max(65,Number(msg.height) || 0));
-    else if (msg.type === "dialog") entry.iframe.height = msg.open ? 480 : 100;
-    else if (msg.type === "bindings" && Array.isArray(msg.keys)) {
-      entry.bindings.textContent = "Shortcuts · " + msg.keys.slice(0,30).join("  ").slice(0,180);
-    }
-    else if (msg.type === "failure") entry.error.textContent = String(msg.message).slice(0,500);
-    else if (["control","memory"].includes(msg.type)) {
-      const now = Date.now();
-      entry.times = entry.times.filter(t => now-t < 1000);
-      if (entry.times.length >= 20) throw Error("Too many extension requests");
-      entry.times.push(now);
-      if (msg.type === "memory") await api("memory", {id:entry.id,values:msg.values});
-      else await api("control", {action:msg.action,value:msg.value});
-    }
-  } catch (e) { entry.error.textContent = e.message; }
-});
-// Only forward shortcuts while the user is on Live panel, outside text inputs.
-document.addEventListener("keydown", e => {
-  if ($("#live").hidden || modal.open || e.target.closest("input,select,textarea,[contenteditable]")) return;
-  for (const [source,entry] of frames) if (entry.bindings.textContent) {
-    source.postMessage({type:"shortcut", key:e.key, code:e.code, keyCode:e.keyCode,
-      shiftKey:e.shiftKey,ctrlKey:e.ctrlKey,altKey:e.altKey,metaKey:e.metaKey}, "*");
-  }
-});
-async function poll() {
-  try { state = await api("state"); } catch { state = {connected:false}; }
-  $("#connection").classList.toggle("on",!!state.connected);
-  $("#connection").textContent = state.connected ? "Spotifast" : "Offline";
-  $("#track").textContent = state.title || (state.connected ? "Nothing playing" : "Open Spotifast");
-  $("#artist").textContent = state.artist || "";
-  for (const el of $$("[data-control]")) el.disabled = !state.connected;
-  $("#progress").value = state.duration ? state.position / state.duration : 0;
-  icon($('[data-control="play-pause"] i'),state.playing ? "pause" : "play");
-  for (const [source, entry] of frames) if (entry.sent) source.postMessage({type:"state",state},"*");
-}
-for (const el of $$("[data-control]")) el.onclick = async () => {
-  try { await api("control",{action:el.dataset.control}); await poll(); } catch (e) { failure(e); }
-};
 async function start() {
-  if (!embedded) await poll();
   await refresh();
   const target = window.frameElement?.dataset?.tab;
-  if (embedded && ["store","library","themes"].includes(target)) tab(target);
-  if (!embedded || !$("#store").hidden) search();
-  if (embedded) {
-    $("#library > p").textContent = "Spotify uses the shared profile and packages saved in this client. Reload Spotify to apply changes.";
-    for (const el of $$("[data-apply=spotify]")) el.textContent = "Reload Spotify";
-    return;
-  }
-  async function tick() {
-    await poll();
-    setTimeout(tick,state.connected ? 900 : 3500);
-  }
-  setTimeout(tick,1000);
+  if (["store","library","themes"].includes(target)) tab(target);
+  if (!$("#store").hidden) search();
 }
 start().catch(failure);

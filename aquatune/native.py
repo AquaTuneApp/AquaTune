@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from . import clients, engine, market, themes, webhost
-from .core import Error
+from .core import Error, package_identity
 
 
 def button(label, op, **args):
@@ -20,15 +20,7 @@ def row(name, detail, *actions):
     return {"name": name, "detail": detail, "actions": actions}
 
 
-def spicy(item):
-    return item["source"].lower() == "spikerko/spicy-lyrics"
-
-
 def hints(item):
-    if spicy(item):
-        return [
-            "Unavailable in Spotifast. The Spicy Lyrics service only accepts the Spotify desktop interface. Spotifast lyrics are a separate feature."
-        ]
     if sys.platform == "win32" and (item.get("module") or item.get("web")):
         return [*item["notes"], "This extension needs a browser. Try it in Spotify Desktop."]
     return item["notes"]
@@ -52,9 +44,7 @@ def installed(store, title="Installed", runtime=None):
         actions = []
         if item["kind"] == "extension":
             if item["enabled"]:
-                if spicy(item):
-                    actions.append(button("Spotifast lyrics", "native-lyrics", id=key))
-                elif sys.platform != "win32" and (item.get("module") or item.get("web")):
+                if sys.platform == "linux" and (item.get("module") or item.get("web")):
                     actions.append(button("Open extension", "web", id=key))
                 actions.append(button("Disable", "disable", id=key))
             else:
@@ -62,11 +52,16 @@ def installed(store, title="Installed", runtime=None):
         else:
             actions.extend(button(scheme, "theme", id=key, scheme=scheme) for scheme in item["schemes"])
         actions.append(button("Remove", "confirm", id=key))
+        identity = package_identity(item)
+        for action in actions:
+            action["identity"] = identity
         output = runtime.get("items", {}).get(key, {})
         if item.get("enabled"):
-            for index, label in enumerate(output.get("labels", [])):
-                actions.append(button(label, "control", id=key, index=index))
+            for label, control in zip(output.get("labels", []), output.get("controls", [])):
+                actions.append(button(label, "control", id=key, control=control))
         info = " · ".join([item["source"], *hints(item), output.get("note", "")]).strip(" ·")
+        if item["kind"] == "extension" and not item["enabled"]:
+            info += "\nSHA-256 " + item["files"]["main"]
         rows.append(row(item["name"], info, *actions))
     rows.append(
         row(
@@ -79,28 +74,23 @@ def installed(store, title="Installed", runtime=None):
 
 
 def page(store, args, data):
+    def apply_theme(profile):
+        return clients.fast_changes(store, clients.fast_config(args.spotifast_config), profile)
+
     op = data["op"]
     if op == "search":
         query = data.get("query", "").strip().removeprefix("https://github.com/").rstrip("/")
-        if re.fullmatch(market.REPO, query):
-            return page(store, args, {"op": "listing", "repo": query})
         kind, number = data["kind"], data.get("page", 1)
+        if re.fullmatch(market.REPO, query):
+            return page(store, args, {"op": "listing", "repo": query, "kind": kind})
         results = market.search(query, kind, number)
         rows = []
-        current = store.read()["items"].values()
         for r in results:
             repo = r["repo"]
             if repo in {"spicetify/cli", "spicetify/marketplace"}:
                 continue
             detail = r["description"]
-            if repo.lower() == "spikerko/spicy-lyrics":
-                detail = "Spotify only. Spicy Lyrics cannot connect from Spotifast."
-            present = any(pkg["source"].lower() == repo.lower() for pkg in current)
-            action = (
-                button("Installed", "installed")
-                if present and repo.lower() == "spikerko/spicy-lyrics"
-                else button("Download", "listing", repo=repo)
-            )
+            action = button("Download", "listing", repo=repo, kind=kind)
             rows.append({**row(repo, detail, action), "stars": r["stars"]})
         if len(results) == 20 and number < 50:
             rows.append(
@@ -117,9 +107,10 @@ def page(store, args, data):
         }
     if op == "listing":
         repo = data["repo"]
-        sha, entries = market.listing(repo)
+        kind = data["kind"]
+        sha, entries = market.listing(repo, kind=kind)
         if len(entries) == 1 and any(
-            i["source"].lower() == repo.lower() and i["name"] == entries[0]["name"]
+            i["kind"] == kind and i["source"].lower() == repo.lower() and i["name"] == entries[0]["name"]
             for i in store.read()["items"].values()
         ):
             return installed(store, "Already installed")
@@ -127,7 +118,13 @@ def page(store, args, data):
             return page(
                 store,
                 args,
-                {"op": "download", "repo": repo, "name": entries[0]["name"], "revision": sha},
+                {
+                    "op": "download",
+                    "kind": kind,
+                    "repo": repo,
+                    "name": entries[0]["name"],
+                    "revision": sha,
+                },
             )
         return {
             "title": repo,
@@ -135,14 +132,18 @@ def page(store, args, data):
                 row(
                     entry["name"],
                     entry.get("description", ""),
-                    button("Download", "download", repo=repo, name=entry["name"], revision=sha),
+                    button(
+                        "Download", "download", repo=repo, kind=kind, name=entry["name"], revision=sha
+                    ),
                 )
                 for entry in entries
             ],
         }
     if op in ("download", "review"):
         if op == "download":
-            package = market.remote(data["repo"], data["name"], manifest_sha=data["revision"])
+            package = market.remote(
+                data["repo"], data["name"], manifest_sha=data["revision"], kind=data["kind"]
+            )
             meta = market.stage(store, package)
             ticket = meta["ticket"]
         else:
@@ -157,11 +158,6 @@ def page(store, args, data):
             warning
             + "Restarting stops playback. Without a system keyring you may need to sign in again."
         )
-        if spicy(meta):
-            detail = (
-                warning
-                + "Spicy Lyrics cannot connect from Spotifast. Save to your shared profile, then run aquatune apply spotify while Spotify is closed."
-            )
         return {
             "title": "Download complete",
             "prompt": True,
@@ -169,11 +165,7 @@ def page(store, args, data):
                 row(
                     meta["name"],
                     detail,
-                    button(
-                        "Save for Spotify" if spicy(meta) else "Install & restart",
-                        "install",
-                        ticket=ticket,
-                    ),
+                    button("Install & restart", "install", ticket=ticket),
                     button("Continue browsing", "back"),
                 ),
                 row(
@@ -188,20 +180,18 @@ def page(store, args, data):
         return installed(store)
     if op == "install":
         ticket = data["ticket"]
-        item = store.read()["downloads"][ticket]
-        key = market.finish(store, ticket, True)
-        if spicy(item):
-            return installed(store, "Saved for Spotify. Spicy Lyrics is unavailable in Spotifast.")
-        if item["kind"] == "theme":
-            clients.fast(store, clients.fast_config(args.spotifast_config), "apply")
+        try:
+            key = market.finish(store, ticket, True, apply_theme=apply_theme)
+        except clients.PlayerOpen:
+            return {"title": "Apply theme after exit", "restart": True, "deferred": ticket}
         return {"title": key + " installed", "restart": True}
     if op == "installed":
         return installed(store)
     key = data["id"]
-    if op == "native-lyrics":
-        return {"nativeLyrics": True}
     if op == "web":
-        webhost.entry(store, key)
+        item, _ = webhost.entry(store, key)
+        if data["identity"] != package_identity(item):
+            raise Error("Package changed. Review it again.")
         webhost.bindings()
         pid = os.getppid()
         args_web = [
@@ -225,7 +215,7 @@ def page(store, args, data):
         )
         return installed(store, "Opened in AquaTune")
     if op == "control":
-        return installed(store, runtime=engine.runtime_query(store, key, data["index"]))
+        return installed(store, runtime=engine.runtime_query(store, key, data["control"]))
     if op == "confirm":
         return {
             "title": "Remove package?",
@@ -233,17 +223,24 @@ def page(store, args, data):
                 row(
                     key,
                     "Remove from the shared profile.",
-                    button("Remove", "remove", id=key),
+                    button("Remove", "remove", id=key, identity=data["identity"]),
                     button("Cancel", "installed"),
                 )
             ],
         }
     if op in ("enable", "disable", "remove"):
-        store.change(key, op)
+        store.change(
+            key,
+            op,
+            identity=data["identity"],
+            apply_theme=lambda profile: clients.reset_palette(
+                store, clients.fast_config(args.spotifast_config), profile
+            ),
+        )
         return installed(store, "Profile updated. Reapply to share changes with Spotify.")
     if op == "theme":
-        themes.select(store, key, data.get("scheme"))
-        clients.fast(store, clients.fast_config(args.spotifast_config), "apply")
+        identity = None if key in themes.BUILTINS else data["identity"]
+        themes.select(store, key, data.get("scheme"), identity=identity, apply_theme=apply_theme)
         return installed(store, "Theme applied to Spotifast")
     raise Error("Unknown native operation")
 
@@ -271,14 +268,25 @@ def respond(store, args):
             command = [sys.executable]
             if Path(sys.executable).name.lower() != "aquatune.exe":
                 command.append(str(Path(sys.argv[0]).resolve()))
+            command.extend(["_restart", str(pid), str(exe)])
+            if result.get("deferred"):
+                command.extend(
+                    [
+                        str(store.root),
+                        str(clients.fast_config(args.spotifast_config)),
+                        result["deferred"],
+                    ]
+                )
             subprocess.Popen(
-                [*command, "_restart", str(pid), str(exe)],
+                command,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+        elif result.get("deferred"):
+            result = installed(store, "Cannot restart safely. Theme saved in Downloads.")
         else:
             result = installed(store, "Installed. Restart Spotifast manually on this platform.")
     print(json.dumps(result))

@@ -21,6 +21,9 @@ if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or -not [Enviro
 }
 Write-Host 'Installing AquaTune with the built-in Marketplace for this user...'
 $Setup = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
+if ($Setup.ExitCode -eq 3) {
+    throw 'AquaTune is installed, but Spotify activation failed. Run aquatune setup for details.'
+}
 if ($Setup.ExitCode -ne 0) {
     throw "AquaTune setup exited with code $($Setup.ExitCode). Close the player and retry."
 }

@@ -4,7 +4,7 @@
 import configparser
 import re
 
-from .core import Error, resource
+from .core import Error, package_identity, resource
 
 KEYS = (
     "text subtext main sidebar player card shadow selected-row button "
@@ -65,10 +65,16 @@ def palette(store, p):
     return base, css
 
 
-def select(store, key, scheme=None):
-    with store.edit() as profile:
+def select(store, key, scheme=None, *, identity=None, apply_theme=None):
+    changes = {}
+    with store.edit(changes) as profile:
+        if identity is not None and identity != package_identity(profile["items"][key]):
+            raise Error("Package changed. Review it again.")
         profile.update(theme=key, scheme=scheme)
-        palette(store, profile)
+        if apply_theme:
+            changes.update(apply_theme(profile))
+        else:
+            palette(store, profile)
 
 
 def light(hexcode):

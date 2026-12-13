@@ -9,12 +9,12 @@ import sys
 from pathlib import Path
 
 from . import clients
-from .core import Error, digest, encode, read_json, resource, write
+from .core import Error, encode, read_json, resource, storage_id, write
 from .player import Player
 
 
 class Extension:
-    def __init__(self, store, key, code, state):
+    def __init__(self, store, key, code, state, *, source):
         if sys.platform != "win32":
             root = Path.home() / ".local/share/aquatune"
             if Path(sys.argv[0]).resolve() == (root / "desktop/aquatune").resolve():
@@ -25,7 +25,7 @@ class Extension:
                 sys.path.append(str(root / "python"))
         import quickjs
 
-        self.memory = store.root / "storage" / (digest(key.encode()) + ".json")
+        self.memory = store.root / "storage" / (storage_id(key, source) + ".json")
         self.ctx = quickjs.Context()
         self.ctx.set_memory_limit(32 * 1024 * 1024)
         self.ctx.set_max_stack_size(512 * 1024)
@@ -34,16 +34,17 @@ class Extension:
         self.ctx.eval(resource("sdk.js"))
         self.ctx.eval(resource("bridge.js"))
         self.ctx.set("initialStorage", self.ctx.parse_json(json.dumps(read_json(self.memory, {}))))
+        self.ctx.set("controlSession", secrets.token_hex(12))
         self.ctx.set("initialPlayer", self.ctx.parse_json(json.dumps(state)))
         self.ctx.set("hostPlatform", "Win32" if sys.platform == "win32" else "Linux x86_64")
         self.ctx.eval(resource("native.js"))
         self.ctx.eval("(function(){\n" + code + "\n})();")
 
-    def step(self, state, index=None):
+    def step(self, state, control=None):
         for _ in range(32):
             if not self.ctx.execute_pending_job():
                 break
-        result = json.loads(self.ctx.eval(f"step({json.dumps(state)},{json.dumps(index)})"))
+        result = json.loads(self.ctx.eval(f"step({json.dumps(state)},{json.dumps(control)})"))
         if not isinstance(result, dict):
             raise Error("Invalid extension output")
         saved = result.pop("storage", None)
@@ -78,13 +79,13 @@ def _request(data, secret):
     return request
 
 
-def runtime_query(store, key=None, index=None):
+def runtime_query(store, key=None, control=None):
     try:
         family, address, secret = _endpoint(store.root)
         with socket.socket(family) as conn:
             conn.settimeout(3)
             conn.connect(address)
-            conn.sendall(encode({"key": key, "index": index, "secret": secret}))
+            conn.sendall(encode({"key": key, "control": control, "secret": secret}))
             conn.shutdown(socket.SHUT_WR)
             with conn.makefile("rb") as stream:
                 reply = json.load(stream)
@@ -156,32 +157,44 @@ def run(store, args):
                 if current != profile_time:
                     profile_time, profile = current, store.read()
                     hashes = {
-                        k: item["files"]["main"]
+                        k: (
+                            item.get("source"),
+                            item.get("files", {}).get("main"),
+                            item.get("web"),
+                            item.get("module"),
+                        )
                         for k, item in profile["items"].items()
                         if item.get("enabled")
                     }
                     contexts = {
                         k: v for k, v in contexts.items() if hashes.get(k) == active_hashes.get(k)
                     }
-                    report = {k: v for k, v in report.items() if hashes.get(k) == active_hashes.get(k)}
+                    report = {}
                     active_hashes = hashes
-                    for key, script in store.enabled(profile):
-                        if key in contexts or key in report:
+                    for key in hashes:
+                        if key in contexts:
                             continue
                         try:
-                            if profile["items"][key].get("web") or profile["items"][key].get("module"):
+                            item = profile["items"][key]
+                            if item.get("web") or item.get("module"):
                                 report[key] = {"web": True}
                                 continue
-                            contexts[key] = Extension(store, key, script, player.read())
+                            script = store.get(item["files"]["main"]).decode("utf-8-sig")
+                            contexts[key] = Extension(
+                                store, key, script, player.read(), source=item["source"]
+                            )
                         except Exception as exc:
                             report[key] = {"note": str(exc)[:240]}
                 state = player.read() if contexts else {}
                 for key, plugin in list(contexts.items()):
                     try:
-                        index = request.get("index") if request.get("key") == key else None
-                        result = plugin.step(state, index if type(index) is int else None)
+                        control = request.get("control") if request.get("key") == key else None
+                        result = plugin.step(state, control)
                         for cmd in result.pop("commands", []):
-                            player.control(cmd["action"], cmd.get("value"))
+                            try:
+                                player.control(cmd["action"], cmd.get("value"))
+                            except Error as exc:
+                                result["note"] = str(exc)[:240]
                         report[key] = result
                     except Exception as exc:
                         report[key] = {"note": str(exc)[:240]}

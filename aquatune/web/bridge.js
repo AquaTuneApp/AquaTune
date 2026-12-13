@@ -2,6 +2,7 @@
 // Small, host-neutral surface for classic Spicetify extensions.
 window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "AquaTune",
   client = "spotify", mode = "web", pages, mount, overlayRoot = root, onError}) {
+  if (window.Spicetify || window.AquaTune) throw Error("Another customization runtime is active");
   let state = {};
   const listeners = Object.create(null);
   const element = (tag, text) => {
@@ -109,6 +110,10 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
       this.icon = icon;
       this.isEnabled = active;
       this.onClick = click;
+    }
+    get onClick() { return this._onClick; }
+    set onClick(fn) {
+      this._onClick = fn;
       this.element.onclick = e => this.onClick?.(this, e);
     }
     set name(value) { this.element.textContent = value; this.element.title = value; }
@@ -276,7 +281,6 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
   class Mousetrap {
     bind(keys, fn) {
       for (const key of [keys].flat()) bindings.set(normalize(key), fn);
-      if (window.parent !== window) window.parent.postMessage({type:"bindings", keys:[...bindings.keys()]},"*");
       return this;
     }
     unbind(keys) { for (const key of [keys].flat()) bindings.delete(normalize(key)); }
@@ -370,7 +374,7 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
   });
   document.addEventListener("click", () => { if (context.size) renderContext(); });
   const LocalStorage = {get: k => storage.getItem(k), set: (k, v) => storage.setItem(k, v),
-    remove: k => storage.removeItem(k), clear: () => storage.clear()};
+    remove: k => storage.removeItem(k)};
   window.Spicetify = {Tippy, TippyProps:{...Tippy.defaultProps}, Player, LocalStorage, showNotification, PopupModal, URI, Mousetrap,
     ContextMenu: {Item: ContextItem, SubMenu: ContextGroup},
     Locale: {getLocale: () => navigator.language, getRegion: () => navigator.language.split("-")[1] || ""},

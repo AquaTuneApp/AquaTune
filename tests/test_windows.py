@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Portable tests for the Windows desktop package."""
 
+import importlib.util
 import os
 import socket
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aquatune import clients, engine, windows
+from aquatune import clients, engine, market, native, windows
 from aquatune.core import Error, Store, encode, write
 
 
@@ -31,7 +32,6 @@ class WindowsIntegration(unittest.TestCase):
         return mock.start()
 
     def test_client_discovery(self):
-        self._enter(patch.object(clients.shutil, "which", return_value=None))
         (self.roaming / "Spotify/Apps").mkdir(parents=True)
         archive = self.local / "Spotify/Apps/xpui.spa"
         archive.parent.mkdir(parents=True)
@@ -46,9 +46,53 @@ class WindowsIntegration(unittest.TestCase):
     def test_close_clients_before_modifying_files(self):
         with patch.object(windows, "running", return_value=True):
             with self.assertRaisesRegex(Error, "Quit Spotifast"):
-                clients.check_fast_running(clients.fast_config())
+                clients.check_fast_running()
             with self.assertRaisesRegex(Error, "Quit Spotify"):
                 clients.spotify(self.store, self.roaming / "Spotify", "apply")
+
+    def test_private_roaming_install(self):
+        index = self.roaming / "Spotify/Apps/xpui/index.html"
+        original = b"<body>original</body>"
+        write(index, original)
+        self._enter(patch.object(windows, "running", return_value=False))
+        private = self._enter(patch.object(windows, "private_path", return_value=False))
+        with self.assertRaisesRegex(Error, "private"):
+            clients.setup(self.store)
+        self.assertEqual(index.read_bytes(), original)
+        private.return_value = True
+        self.assertIn("ready", clients.setup(self.store))
+        clients.spotify(self.store, self.roaming / "Spotify", "restore")
+        self.assertEqual(index.read_bytes(), original)
+
+    def test_deploy_checks_destination_and_shortcuts_before_copy(self):
+        stage = self.base / "payload"
+        app = self.local / "Programs/AquaTune"
+        menu = self.base / "Menu"
+        write(stage / "aquatune.exe", b"new cli")
+        write(stage / "runtime/library.dll", b"new library")
+        existing = app / "runtime/library.dll"
+        write(existing, b"foreign")
+        with self.assertRaises(Error):
+            windows.deploy(stage, app, menu, False)
+        self.assertEqual(existing.read_bytes(), b"foreign")
+        self.assertFalse((app / "aquatune.exe").exists())
+        existing.unlink()
+        existing.parent.rmdir()
+        link = menu / "Spotifast.lnk"
+        write(link, b"foreign shortcut")
+        with self.assertRaises(Error):
+            windows.deploy(stage, app, menu, False)
+        self.assertEqual(link.read_bytes(), b"foreign shortcut")
+        self.assertEqual(list(app.iterdir()), [])
+        link.unlink()
+        windows.deploy(stage, app, menu, False)
+        write(stage / "aquatune.exe", b"update")
+        windows.deploy(stage, app, menu, True)
+        self.assertEqual((app / "aquatune.exe").read_bytes(), b"update")
+        write(existing, b"manual change")
+        with self.assertRaises(Error):
+            windows.deploy(stage, app, menu, True)
+        self.assertEqual(existing.read_bytes(), b"manual change")
 
     def test_path_is_idempotent_and_preserves_other_entries(self):
         directory = r"C:\Users\Demo User\AppData\Local\Programs\AquaTune"
@@ -69,6 +113,54 @@ class WindowsIntegration(unittest.TestCase):
         for data in (b"[]", b"{}", b'{"secret":[]}', b'{"secret":"incorrect"}'):
             with self.assertRaises(ValueError):
                 engine._request(data, "a" * 64)
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_engine_keeps_healthy_controls_after_load_and_command_errors(self):
+        broken = market.collect(market.direct("bad.js"), "octo/bad", None, lambda _: b"void 0")
+        broken.save(self.store, enable=True)
+        (self.store.root / "files" / broken.meta["files"]["main"]).write_bytes(b"damaged")
+        script = b'new Spicetify.Playbar.Button("Next","play",()=>Spicetify.Player.next());'
+        market.collect(market.direct("ok.js"), "octo/ok", None, lambda _: script).save(
+            self.store, enable=True
+        )
+        ready = threading.Event()
+        alive = threading.Event()
+        alive.set()
+
+        def publish(path, data):
+            write(path, data)
+            ready.set()
+
+        self._enter(
+            patch.object(
+                clients,
+                "process_image",
+                side_effect=lambda _: self.base / "spotifast.exe" if alive.is_set() else None,
+            )
+        )
+        self._enter(patch.object(engine, "write", side_effect=publish))
+        self._enter(patch.object(engine.Player, "read", return_value={}))
+        control = self._enter(
+            patch.object(engine.Player, "control", side_effect=[Error("temporarily offline"), None])
+        )
+        args = SimpleNamespace(spotifast_bin="spotifast")
+        thread = threading.Thread(target=engine.run, args=(self.store, args), daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(ready.wait(3))
+            rows = native.installed(self.store)["rows"]
+            self.assertIn("Reinstall", rows[0]["detail"])
+            action = next(a for a in rows[1]["actions"] if a["label"] == "Next")
+            first = native.page(self.store, args, action)["rows"][1]
+            self.assertIn("temporarily offline", first["detail"])
+            again = next(a for a in first["actions"] if a["label"] == "Next")
+            second = native.page(self.store, args, again)["rows"][1]
+            self.assertNotIn("offline", second["detail"])
+            self.assertEqual(control.call_count, 2)
+            control.assert_called_with("next", None)
+        finally:
+            alive.clear()
+            thread.join(2)
 
     def test_loopback_query_and_parent_exit(self):
         parent = self.base / "spotifast.exe"

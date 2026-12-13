@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AquaTune</title>
-<link rel="stylesheet" href="/app.css">
-<script src="/app.js" defer></script>
+<link rel="stylesheet" href="/aquatune-ui.css">
+<script src="/aquatune-ui.js" defer></script>
 </head>
-<body>
-<aside>
-  <div class="brand">
+<body class="embedded">
+<main>
+  <header>
     <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" aria-hidden="true" viewBox="0 0 256 256">
   <title>AquaTune</title>
   <defs>
@@ -41,35 +41,20 @@
     <path stroke-width="13.5" d="M84 166 C115 157 152 163 179 179"/>
   </g>
 </svg>
-    AquaTune
-  </div>
-  <nav aria-label="Main">
-    <button data-tab="store" class="chosen"><i data-icon="grid"></i>Marketplace</button>
-    <button data-tab="snippets" hidden>Snippets</button>
-    <button data-tab="library"><i data-icon="box"></i>Installed<span id="count"></span></button>
-    <button data-tab="themes"><i data-icon="palette"></i>Themes</button>
-    <button data-tab="live"><i data-icon="wave"></i>Live panel</button>
-  </nav>
-  <section class="player">
-    <small id="connection">Connecting</small>
-    <div class="now"><div class="record"></div><div><b id="track">Spotifast</b><span id="artist"></span></div></div>
-    <progress id="progress" max="1" value="0" aria-label="Track progress"></progress>
-    <div id="transport">
-      <button data-control="previous" aria-label="Previous"><i data-icon="back"></i></button>
-      <button data-control="play-pause" aria-label="Play or pause"><i data-icon="play"></i></button>
-      <button data-control="next" aria-label="Next"><i data-icon="next"></i></button>
-    </div>
-  </section>
-  <footer>AquaTune <span id="version"></span> <span>GPLv3</span></footer>
-</aside>
-<main>
-  <header><div><small id="eyebrow">SPICETIFY CATALOG</small><h1 id="title">Marketplace</h1></div>
+    <div><small>AquaTune</small><h1>Marketplace</h1></div>
     <button id="import"><i data-icon="upload"></i>Import .js</button>
     <input type="file" accept=".js,.mjs" id="file" hidden>
   </header>
+  <div class="tabs">
+      <div class="switch"><button type="button" class="chosen" data-kind="extension">Extensions</button><button type="button" data-kind="theme">Themes</button></div>
+    <nav aria-label="Main">
+      <button data-tab="snippets">Snippets</button>
+      <button data-tab="library">Installed<span id="count"></span></button>
+      <button data-tab="themes">Color schemes</button>
+    </nav>
+  </div>
   <section id="store">
     <form id="search">
-      <div class="switch"><button type="button" class="chosen" data-kind="extension">Extensions</button><button type="button" data-kind="theme">Themes</button></div>
       <label><i data-icon="search"></i><input id="query" type="search" aria-label="Search" placeholder="Search or enter owner/repo"><button>Search</button></label>
     </form>
     <div class="caption"><span id="results" role="status"></span><span>GitHub</span></div>
@@ -83,21 +68,16 @@
     <div class="actions"><button id="css-save" class="primary">Save and apply</button><button id="css-clear">Clear</button></div>
   </section>
   <section id="library" hidden>
-    <p>Enable trusted extensions for the live panel. Reapply to Spotify after changes.</p>
+    <p>Spotify uses the shared profile and packages saved in this client. Reload Spotify to apply changes.</p>
     <div id="packages"></div>
-    <div class="actions"><button data-apply="spotify">Apply to Spotify</button><button data-restore="spotify">Restore Spotify</button></div>
+    <div class="actions"><button data-apply="spotify">Reload Spotify</button></div>
   </section>
   <section id="themes" hidden>
-    <p>Pick one palette for both players. Extra CSS applies to Spotify only.</p>
+    <p>Select a palette for Spotify. Reload Spotify to apply changes.</p>
     <div class="grid" id="palettes"></div>
     <div class="actions">
-      <button data-apply="spotifast">Apply to Spotifast</button><button data-restore="spotifast">Restore Spotifast</button>
-      <button data-apply="spotify">Apply to Spotify</button><button data-restore="spotify">Restore Spotify</button>
+      <button data-apply="spotify">Reload Spotify</button>
     </div>
-  </section>
-  <section id="live" hidden>
-    <p>Keep this page open while using Spotifast. Extension controls appear here.</p>
-    <div id="frames"></div>
   </section>
 </main>
 <dialog id="details"><button id="close" aria-label="Close">×</button><div id="content"></div></dialog>

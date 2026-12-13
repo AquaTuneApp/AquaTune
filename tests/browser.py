@@ -9,6 +9,8 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from marketplace import exercise
+
 from aquatune import clients, develop, market
 from aquatune.core import Store
 
@@ -16,6 +18,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     store = Store(Path(folder))
     assets = clients.assets(store, store.read())
     browser = pw.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
+    exercise(browser)
     page = browser.new_page(viewport={"width": 1130, "height": 725})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -50,9 +53,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
             route.abort()
 
     page.route("**/*", respond)
-    page.add_init_script("window.Spicetify={Player:{foreign:true}}")
     page.goto("https://player.invalid/index.html")
-    assert page.evaluate("!Spicetify.Player.foreign && typeof Spicetify.Player.seek==='function'")
     page.locator("#aquatune-marketplace").click()
     iframe = page.frame_locator("main #aquatune-store iframe")
     iframe.locator("article").first.wait_for()

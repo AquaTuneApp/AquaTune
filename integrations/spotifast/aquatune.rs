@@ -14,6 +14,7 @@ struct Catalog {
     busy: bool,
     page: Value,
     generation: usize,
+    page_id: usize,
     back: Option<(usize, Value)>,
 }
 
@@ -62,10 +63,11 @@ fn request(payload: &Value) -> Result<Value, String> {
 
 fn load(ctx: egui::Context, shared: Shared, action: Value) {
     let Ok(mut state) = shared.lock() else { return };
+    state.generation += 1;
     if action["op"] == "back" {
         if let Some((generation, page)) = state.back.take() {
             state.page = page;
-            state.generation = generation;
+            state.page_id = generation;
             state.busy = false;
         }
         return;
@@ -73,11 +75,11 @@ fn load(ctx: egui::Context, shared: Shared, action: Value) {
     if matches!(
         action["op"].as_str(),
         Some("download" | "listing" | "review")
-    ) {
-        state.back = Some((state.generation, state.page.clone()));
+    ) || (action["op"] == "search" && action["query"].as_str().is_some_and(|q| q.contains('/')))
+    {
+        state.back = Some((state.page_id, state.page.clone()));
     }
     state.busy = true;
-    state.generation += 1;
     let current = state.generation;
     drop(state);
     std::thread::spawn(move || {
@@ -86,6 +88,7 @@ fn load(ctx: egui::Context, shared: Shared, action: Value) {
             && state.generation == current
         {
             state.page = page;
+            state.page_id = current;
             state.busy = false;
         }
         ctx.request_repaint();
@@ -281,13 +284,6 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
         app.actions.push(Action::Quit);
         return true;
     }
-    if state.page["nativeLyrics"] == true {
-        close(&ctx);
-        if !app.show_lyrics_panel {
-            app.actions.push(Action::ToggleLyricsPanel);
-        }
-        return false;
-    }
     if app
         .actions
         .iter()
@@ -375,9 +371,9 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
                     .back
                     .as_ref()
                     .map(|(n, v)| (*n, v))
-                    .unwrap_or((state.generation, &state.page))
+                    .unwrap_or((state.page_id, &state.page))
             } else {
-                (state.generation, &state.page)
+                (state.page_id, &state.page)
             };
             ui.strong(body["title"].as_str().unwrap_or_default());
             ui.add_space(4.0);

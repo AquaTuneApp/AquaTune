@@ -186,6 +186,31 @@
     }
   }
   const active = el => ["aria-pressed", "aria-checked"].some(k => el?.getAttribute(k) === "true");
+  function repeatMode() {
+    const button = repeat();
+    if (!button) return;
+    const mode = button.dataset.repeatMode;
+    if (["off","context","track"].includes(mode)) return mode;
+    const label = button.ariaLabel || "";
+    if (/^enable repeat one$/i.test(label)) return "context";
+    if (/^disable repeat$/i.test(label)) return "track";
+    if (/^enable repeat$/i.test(label)) return "off";
+    if (active(button)) return /\b(one|track)\b/i.test(label) ? "track" : "context";
+    if (["aria-pressed","aria-checked"].some(k => button.getAttribute(k) === "false")) return "off";
+  }
+  async function setRepeat(mode) {
+    let current = repeatMode();
+    for (let count = 0; count < 2 && current && current !== mode; count++) {
+      const button = repeat();
+      if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") break;
+      button.click();
+      if (repeatMode() === current) await new Promise(resolve => setTimeout(resolve, 400));
+      const next = repeatMode();
+      if (next === current) break;
+      current = next;
+    }
+    if (current !== mode) window.Spicetify.showNotification("Repeat mode unavailable: " + mode, true);
+  }
   function read() {
     const track = control("context-item-link") || find('[data-testid="now-playing-widget"] a[href*="/track/"]');
     const id = track?.pathname?.match(/\/(track|episode)\/(\w+)/);
@@ -204,7 +229,7 @@
       position: 1000 * seconds(control("playback-position")),
       volume: Number(volume()?.value ?? 0) / (Number(volume()?.max) || 1),
       saved: active(heart()), shuffle: active(shuffle()),
-      repeat: active(repeat()) ? (/one|track/i.test(repeat()?.ariaLabel || "") ? "track" : "context") : "off"
+      repeat: repeatMode()
     };
   }
   function slide(input, fraction) {
@@ -225,7 +250,7 @@
     }
     if (action === "play" && state.playing || action === "pause" && !state.playing) return;
     if (action === "shuffle" && value === (state.shuffle ? "on" : "off")) return;
-    if (action === "repeat" && value === state.repeat) return;
+    if (action === "repeat" && value !== undefined) return setRepeat(value);
     const target = {play: play(), pause: play(), "play-pause": play(),
       next: control("control-button-skip-forward"), previous: control("control-button-skip-back"),
       mute: control("volume-bar-toggle-mute-button"), like: heart(), shuffle: shuffle(), repeat: repeat()}[action];

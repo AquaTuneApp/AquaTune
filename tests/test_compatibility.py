@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aquatune import clients, engine, market, native, panel, themes, webhost
+from aquatune import clients, engine, market, native, themes, webhost
 from aquatune.core import Error, Store
 
 
@@ -22,7 +23,7 @@ class Compatibility(unittest.TestCase):
             patch("subprocess.run", return_value=SimpleNamespace(returncode=0)) as show,
             patch("webbrowser.open") as browser,
         ):
-            panel.desktop(self.store, args)
+            clients.desktop(self.store, args)
             self.assertEqual(show.call_args.args[0], ["spotifast", "show"])
             self.assertTrue((self.root / "open-marketplace").is_file())
             browser.assert_not_called()
@@ -46,8 +47,10 @@ class Compatibility(unittest.TestCase):
         self.assertTrue(item["web"])
         self.assertEqual(item["content"]["main"], "export {}")
         self.assertIn("main", colors)
-        rows = native.installed(self.store, runtime={})["rows"]
-        self.assertIn("web", [a["op"] for a in rows[0]["actions"]])
+        for platform in ("linux", "win32"):
+            with self.subTest(platform=platform), patch.object(sys, "platform", platform):
+                rows = native.installed(self.store, runtime={})["rows"]
+                self.assertEqual("web" in [a["op"] for a in rows[0]["actions"]], platform == "linux")
 
     def test_spicy_lyrics_does_not_claim_native_service_support(self):
         pkg = market.collect(
@@ -58,26 +61,41 @@ class Compatibility(unittest.TestCase):
         )
         meta = market.stage(self.store, pkg)
         result = native.page(self.store, None, {"op": "review", "ticket": meta["ticket"]})
-        self.assertIn("cannot connect", result["rows"][0]["detail"])
-        result = native.page(self.store, None, {"op": "install", "ticket": meta["ticket"]})
-        self.assertFalse(result.get("restart"))
-        self.assertIn("Unavailable in Spotifast", result["rows"][0]["detail"])
-        self.assertIn("native-lyrics", [b["op"] for b in result["rows"][0]["actions"]])
-        with self.assertRaises(Error):
-            webhost.entry(self.store, "spicy-lyrics")
+        self.assertIn("unverified", result["rows"][1]["detail"])
+        action = result["rows"][0]["actions"][0]
+        self.assertEqual(action["label"], "Install & restart")
+        self.assertTrue(native.page(self.store, None, action)["restart"])
+        rows = native.installed(self.store, runtime={})["rows"]
+        self.assertNotIn("native-lyrics", [b["op"] for b in rows[0]["actions"]])
+        self.assertEqual(webhost.entry(self.store, "spicy-lyrics")[0]["content"]["main"], "export {}")
 
-    def test_schemes_and_css_lifetime(self):
+    def test_normalized_palette(self):
         data = b"[A]\nmain = 12, 34, 56\ntext = #eef\nbutton = 1D1D1D;\n"
         self.assertEqual(
             themes.schemes(data)["A"], {"main": "#0c2238", "text": "#eeeeff", "button": "#1d1d1d"}
         )
+        data = b"[DEFAULT]\ntext=fff\n[2025]\nmain=abc\n[2024]\nmain=def\n[2025]\nbutton=123"
         (self.root / "color.ini").write_bytes(data)
-        (self.root / "user.css").write_text(".unique-from-test {opacity:0}")
         key = market.install_source(str(self.root)).save(self.store)
         themes.select(self.store, key)
-        assets = clients.assets(self.store, self.store.read())
-        self.assertNotIn(b".unique-from-test", assets["aquatune.css"])
-        self.assertIn(b".unique-from-test", assets["aquatune.js"])
+        colors, _ = themes.palette(self.store, self.store.read())
+        self.assertEqual(
+            (colors["main"], colors["button"], colors["text"]), ("#aabbcc", "#112233", "#ffffff")
+        )
+
+    def test_publisher_storage_isolation(self):
+        code = """
+        const storage = Spicetify.LocalStorage;
+        if (storage.clear) throw Error("unexpected clear");
+        Spicetify.showNotification(storage.get("value") || "empty");
+        storage.set("value", "saved");
+        """
+        for source, expected in (("one/clock", "empty"), ("one/clock", "saved"), ("two/clock", "empty")):
+            try:
+                plugin = engine.Extension(self.store, "clock", code, {}, source=source)
+            except ImportError:
+                self.skipTest("quickjs-ng not installed")
+            self.assertEqual(plugin.step({})["note"], expected)
 
     def test_player_shortcuts_and_context(self):
         code = """
@@ -88,7 +106,7 @@ class Compatibility(unittest.TestCase):
         new ContextMenu.Item("Play this",uris=>Player.playUri(uris[0]),uris=>uris.length===1).register();
         """
         try:
-            runtime = engine.Extension(self.store, "x", code, {})
+            runtime = engine.Extension(self.store, "x", code, {}, source="example/x")
         except ImportError:
             self.skipTest("quickjs-ng not installed")
         state = {
@@ -98,14 +116,20 @@ class Compatibility(unittest.TestCase):
             "duration": 225000,
             "position": 112500,
         }
-        result = runtime.step(state)
+        idle = runtime.step({})
+        self.assertEqual(idle["labels"], ["ctrl+o"])
+        result = runtime.step(state, idle["controls"][0])
+        self.assertEqual(result["commands"], [])
+        self.assertIn("Controls changed", result["note"])
         self.assertEqual(result["labels"], ["Play this", "ctrl+o"])
         self.assertTrue(
             runtime.ctx.eval("Spicetify.Player.data.is_playing && !Spicetify.Player.data.is_paused")
         )
         self.assertEqual(runtime.ctx.eval("Spicetify.Player.data.position_as_of_timestamp"), 112500)
         self.assertEqual(runtime.ctx.eval("Spicetify.Player.formatTime(225000)"), "03:45")
-        self.assertEqual(runtime.step(state, 1)["commands"], [{"action": "seek-to", "value": 113}])
+        self.assertEqual(
+            runtime.step(state, result["controls"][1])["commands"], [{"action": "seek-to", "value": 113}]
+        )
         runtime.ctx.eval('Spicetify.Keyboard._deregisterShortcut("ctrl+o")')
         self.assertEqual(runtime.step(state)["labels"], ["Play this"])
         self.assertEqual(runtime.step({})["labels"], [])

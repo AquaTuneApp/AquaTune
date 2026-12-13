@@ -20,6 +20,10 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def storage_id(key, source):
+    return digest((key + "\n" + source).encode())
+
+
 def resource(name):
     return files("aquatune").joinpath("web").joinpath(name).read_text(encoding="utf-8")
 
@@ -40,8 +44,40 @@ def write(path, data, mode=0o600):
         Path(tmp).unlink(missing_ok=True)
 
 
+def put_or_delete(path, data, mode=0o600):
+    if data is None:
+        path.unlink(missing_ok=True)
+    else:
+        write(path, data, mode)
+
+
+@contextmanager
+def replace_files(changes):
+    done = []
+    try:
+        for target, data in changes.items():
+            if target.is_symlink():
+                raise Error(f"Refusing to modify symlink {target}")
+            previous = target.read_bytes() if target.exists() else None
+            if previous != data:
+                mode = target.stat().st_mode & 0o777 if target.exists() else 0o600
+                put_or_delete(target, data, mode)
+                done.append((target, previous, mode))
+        yield
+    except Exception:
+        for target, previous, mode in reversed(done):
+            put_or_delete(target, previous, mode)
+        raise
+
+
 def encode(obj):
     return (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def package_identity(item):
+    return digest(
+        encode([item["source"], item["revision"], item["kind"], sorted(item["files"].items())])
+    )
 
 
 def read_json(path, default=None):
@@ -78,7 +114,7 @@ class Store:
         return read_json(self.path, {"items": {}, "theme": "lagoon", "scheme": None})
 
     @contextmanager
-    def edit(self):
+    def edit(self, changes=None):
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         lock = self.root / ".lock"
         try:
@@ -88,14 +124,17 @@ class Store:
         try:
             profile = self.read()
             yield profile
-            write(self.path, encode(profile))
+            with replace_files(changes or {}):
+                write(self.path, encode(profile))
         finally:
             lock.rmdir()
 
     def put(self, data):
         key = digest(data)
         dest = self.root / "files" / key
-        if not dest.exists():
+        if dest.is_symlink():
+            raise Error(f"Refusing to reuse symlink {dest}")
+        if not dest.exists() or dest.read_bytes() != data:
             write(dest, data)
         return key
 
@@ -107,21 +146,21 @@ class Store:
             raise Error("Stored file changed. Reinstall the affected package.")
         return data
 
-    def change(self, key, action):
-        with self.edit() as p:
+    def change(self, key, action, *, identity=None, apply_theme=None):
+        changes = {}
+        with self.edit(changes) as p:
             item = p["items"].get(key)
             if not item:
                 raise Error(f"No installed item with ID {key}")
+            if identity is not None and identity != package_identity(item):
+                raise Error("Package changed. Review it again.")
             if action == "remove":
                 del p["items"][key]
                 if key == p["theme"]:
                     p.update(theme="lagoon", scheme=None)
+                    if apply_theme:
+                        changes.update(apply_theme(p))
             elif item["kind"] == "extension":
                 item["enabled"] = action == "enable"
             else:
                 raise Error("Use theme to select a color scheme")
-
-    def enabled(self, profile):
-        for key, item in profile["items"].items():
-            if item.get("enabled"):
-                yield key, self.get(item["files"]["main"]).decode("utf-8-sig")

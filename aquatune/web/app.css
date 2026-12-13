@@ -7,34 +7,15 @@ button, select { border:1px solid var(--line); background:#222227; cursor:pointe
 button:hover { background:#303038; border-color:#45454f }
 button:disabled { cursor:default; opacity:.45 }
 :focus-visible { outline:2px solid var(--aqua); outline-offset:3px }
-button, .brand, header, .now, .caption, .actions, .pager, #transport, #search, label, .row, .tile > div, footer { display:flex; align-items:center; gap:10px }
+button, header, .caption, .actions, .pager, #search, label, .row, .tile > div { display:flex; align-items:center; gap:10px }
 i, i svg { display:block; width:19px; height:19px }
-aside { position:fixed; inset:0 auto 0 0; width:240px; padding:39px 19px 24px; display:flex; flex-direction:column; border-right:1px solid #26262c; background:#161619; overflow:auto }
-.brand { letter-spacing:-1px; font-size:23px; font-weight:750; padding:0 11px }
-.brand svg { color:var(--aqua) }
 nav { display:grid; gap:5px; margin:49px 0 56px }
 nav button { background:transparent; border:none; gap:14px; padding:13px 14px; color:#bdbdc6; text-align:left; font-weight:500; font-size:15px }
 nav button.chosen { background:#163443; color:var(--aqua); font-weight:600 }
 #count { margin-left:auto; color:var(--muted); font-size:12px }
-.player { margin-top:auto; padding:15px; border:1px solid var(--line); background:linear-gradient(135deg,#23252a,#1b1b20); border-radius:16px; font-size:13px }
 small { font-size:11px; letter-spacing:1.8px; font-weight:700; color:var(--aqua); text-transform:uppercase }
-#connection { letter-spacing:1.1px; font-size:10px; color:var(--muted) }
-#connection.on { color:var(--aqua) }
-#connection::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; margin:0 7px 1px 0; background:currentColor }
-.now { margin-top:14px }
-.now div { min-width:0 }
-.now span, .now b, .tile h3, .tile small { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
-.now span { color:var(--muted); font-size:12px }
-.record { flex:0 0 40px; height:40px; border-radius:50%; background:radial-gradient(circle,#151615 5%,#55dffa 6% 25%,transparent 26%),repeating-radial-gradient(#0000 0 2px,#0005 3px 4px),conic-gradient(#111,#686568,#111,#555558,#111) }
-progress { width:100%; height:4px; margin:17px 0 10px; border:none; border-radius:8px; overflow:hidden; accent-color:var(--aqua) }
-progress::-webkit-progress-value { background:var(--aqua) }
-progress::-webkit-progress-bar { background:#3a3a40 }
-#transport, .pager { justify-content:center }
-#transport button { border:0; background:transparent; border-radius:50%; padding:9px }
-#transport button:nth-child(2), button.primary { color:#151711; background:var(--aqua); border-color:transparent }
-#transport button:hover, button.primary:hover { color:#111; background:#a6eeff }
-footer { padding:20px 10px 0; color:var(--low); font-size:12px; gap:4px }
-footer span:last-child { margin-left:auto }
+.tile h3, .tile small { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.pager { justify-content:center }
 main { margin-left:240px; padding:50px clamp(24px,4vw,82px) 70px; max-width:1660px }
 header, #search, .caption, .tile > div { justify-content:space-between }
 h1 { font-size:clamp(34px,3vw,48px); letter-spacing:-1.9px; line-height:1.15; margin:7px 0 0 }
@@ -51,7 +32,7 @@ label button { padding:7px 13px; background:#303036; color:var(--ink); border-ra
 .caption { margin:35px 0 16px; color:var(--muted); font-size:13px }
 #results { color:var(--ink); font-weight:600; font-size:17px; letter-spacing:-.35px }
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,267px),1fr)); gap:18px }
-.tile, .row, .extension, .empty { border:1px solid var(--line); border-radius:16px; background:var(--panel); padding:20px; min-width:0 }
+.tile, .row, .empty { border:1px solid var(--line); border-radius:16px; background:var(--panel); padding:20px; min-width:0 }
 .tile { display:flex; flex-direction:column; align-items:stretch; overflow:hidden; position:relative }
 .tile > svg { display:block; width:calc(100% + 40px); height:101px; margin:-20px -20px 18px }
 .tile h3 { font-size:18px; line-height:1.4; letter-spacing:-.4px }
@@ -62,7 +43,7 @@ p, .empty { font-size:14px; color:var(--muted); line-height:1.55; overflow-wrap:
 .tile button, .row button { padding:7px 13px; background:#303036; font-weight:500; font-size:13px }
 .tile button:hover, .row button:hover { background:#45454c }
 .pager { margin-top:28px; gap:18px; color:var(--muted); font-size:14px }
-.row, .extension, .empty { margin:14px 0 }
+.row, .empty { margin:14px 0 }
 .row { flex-wrap:wrap }
 .row > div { flex:1; min-width:min(235px,100%); overflow-wrap:anywhere }
 .row p { font-size:13px; margin:4px 0 }
@@ -83,32 +64,16 @@ dialog p { margin:12px 0 }
 dialog code { font-size:12px; display:block; margin:14px 0; color:#aaaab6 }
 a { color:var(--aqua) }
 #toast { position:fixed; right:24px; bottom:24px; z-index:2; padding:15px 20px; background:#393a41; border:1px solid #62636c; border-radius:13px; max-width:min(420px,90vw); box-shadow:0 10px 60px #0006; overflow-wrap:anywhere }
-iframe { display:block; width:100%; border:0; min-height:54px; margin-top:7px }
 .error { color:#ffa195 }
 [hidden] { display:none !important }
-@media (max-width:900px) {
-  aside { position:static; width:auto; border:0; padding:22px 18px 10px; gap:18px }
-  nav { display:flex; flex-wrap:wrap; margin:0; gap:6px }
-  nav button { padding:10px; gap:8px; font-size:14px }
-  .brand { padding:0 }
-  .player { display:flex; align-items:center; gap:14px; margin:0; padding:10px }
-  .now { margin:0; flex:1; min-width:0 }
-  .record, progress, footer { display:none }
-  main { margin:0; padding:25px 18px }
-}
 @media (max-width:620px) {
   #search { flex-wrap:wrap; gap:16px }
   #search label { width:100% }
   h1 { font-size:29px; letter-spacing:-1px }
   nav { display:grid; grid-template-columns:1fr 1fr }
   #import { padding:9px 10px; font-size:12px }
-  #connection { font-size:0 }
-  #transport { gap:1px }
   dialog { padding:18px }
 }
-.embedded .player, .embedded footer, .embedded [data-tab=live],
-.embedded [data-apply=spotifast], .embedded [data-restore=spotifast] { display:none }
-.embedded [data-restore=spotify] { display:none }
 button.download { color:var(--aqua); border-color:#2c5b67; background:#14313a; font-weight:650 }
 button.download:hover { color:#161911; background:var(--aqua) }
 #content h2 { margin-top:5px }

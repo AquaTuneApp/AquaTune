@@ -7,7 +7,7 @@
         throw 'AquaTune requires 64-bit Windows and PowerShell 5.1 or newer.'
     }
     $Url = 'https://github.com/AquaTuneApp/AquaTune/releases/download/v0.1.0-preview.1/AquaTune-Setup-0.1.0-x64.exe'
-    $Expected = '4498ec94b57acf8ffd33e8a6da275b6cb91a750d4b78b17296e54770e966db18'
+    $Expected = '5a6fa731703a6e9ce45ac4d9a8ad96d652eb93cb768d02609027daad16a5f045'
     $Folder = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
     $Setup = Join-Path $Folder 'AquaTune-Setup.exe'
     New-Item -ItemType Directory -Path $Folder | Out-Null
@@ -19,6 +19,9 @@
             throw 'AquaTune checksum mismatch. Nothing was installed.'
         }
         $Process = Start-Process -FilePath $Setup -ArgumentList '/S' -Wait -PassThru
+        if ($Process.ExitCode -eq 3) {
+            throw 'AquaTune is installed, but Spotify activation failed. Run aquatune setup for details.'
+        }
         if ($Process.ExitCode -ne 0) {
             throw "AquaTune setup exited with code $($Process.ExitCode). Quit the player and retry."
         }

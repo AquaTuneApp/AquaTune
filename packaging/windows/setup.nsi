@@ -22,8 +22,33 @@ Var SetupStatus
 
 Section "AquaTune"
     SetShellVarContext current
-    SetOutPath "$INSTDIR"
+    StrCpy $2 0
+    ReadRegStr $0 HKCU "${UNKEY}" "InstallLocation"
+    ReadRegStr $1 HKCU "${UNKEY}" "Publisher"
+    ReadRegStr $3 HKCU "${UNKEY}" "DisplayName"
+    StrCmp $0 "" fresh
+    StrCmp $0 "$INSTDIR" 0 conflict
+    StrCmp $1 "AquaTuneApp" 0 conflict
+    StrCmp $3 "AquaTune" 0 conflict
+    StrCpy $2 1
+    Goto deploy
+    fresh:
+    StrCmp $1 "" 0 conflict
+    StrCmp $3 "" 0 conflict
+    deploy:
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR\AquaTune"
     File /r "${WORK}/AquaTune/*"
+    nsExec::ExecToStack '"$PLUGINSDIR\AquaTune\aquatune.exe" _integrate deploy "$INSTDIR" "$SMPROGRAMS\AquaTune" $2'
+    Pop $0
+    Pop $1
+    StrCmp $0 0 deployed
+    conflict:
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Cannot install AquaTune. Check for conflicting files or an existing registration.$\r$\n$1" /SD IDOK
+    SetErrorLevel 1
+    Abort
+    deployed:
+    SetOutPath "$INSTDIR"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     WriteRegStr HKCU "${UNKEY}" "DisplayName" "AquaTune"
     WriteRegStr HKCU "${UNKEY}" "Publisher" "AquaTuneApp"
@@ -35,10 +60,11 @@ Section "AquaTune"
     WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
     CreateDirectory "$SMPROGRAMS\AquaTune"
     SetOutPath "$PROFILE"
+    IfFileExists "$SMPROGRAMS\AquaTune\Spotifast.lnk" +2 0
     CreateShortCut "$SMPROGRAMS\AquaTune\Spotifast.lnk" "$INSTDIR\spotifast.exe"
+    IfFileExists "$SMPROGRAMS\AquaTune\AquaTune CLI.lnk" +2 0
     CreateShortCut "$SMPROGRAMS\AquaTune\AquaTune CLI.lnk" "$SYSDIR\cmd.exe" '/d /k ""$INSTDIR\aquatune.exe" --help"' "$INSTDIR\aquatune.exe"
-    Delete "$SMPROGRAMS\AquaTune\Marketplace.lnk"
-    nsExec::ExecToStack '"$INSTDIR\aquatune.exe" _integrate install'
+    nsExec::ExecToStack '"$INSTDIR\aquatune.exe" _integrate install "$SMPROGRAMS\AquaTune"'
     Pop $0
     Pop $1
     StrCmp $0 0 done
@@ -50,13 +76,22 @@ Section "AquaTune"
     Pop $0
     Pop $SetupStatus
     StrCmp $0 0 ready
+    SetErrorLevel 3
     StrCpy $SetupStatus "Run aquatune setup to check your Spotify installation."
     ready:
 SectionEnd
 
 Section "Uninstall"
     SetShellVarContext current
-    nsExec::ExecToStack '"$INSTDIR\aquatune.exe" _integrate remove'
+    ReadRegStr $0 HKCU "${UNKEY}" "InstallLocation"
+    ReadRegStr $1 HKCU "${UNKEY}" "Publisher"
+    StrCmp $0 "$INSTDIR" 0 unmanaged
+    StrCmp $1 "AquaTuneApp" owned
+    unmanaged:
+    SetErrorLevel 1
+    Abort
+    owned:
+    nsExec::ExecToStack '"$INSTDIR\aquatune.exe" _integrate remove "$SMPROGRAMS\AquaTune"'
     Pop $0
     Pop $1
     StrCmp $0 0 clean
@@ -66,11 +101,9 @@ Section "Uninstall"
     clean:
     DeleteRegKey HKCU "${UNKEY}"
     DeleteRegKey /ifempty HKCU "Software\AquaTune"
-    Delete "$SMPROGRAMS\AquaTune\Spotifast.lnk"
-    Delete "$SMPROGRAMS\AquaTune\AquaTune CLI.lnk"
-    Delete "$SMPROGRAMS\AquaTune\Marketplace.lnk"
     RMDir "$SMPROGRAMS\AquaTune"
     !include "${WORK}/uninstall.nsh"
+    Delete "$INSTDIR\.aquatune-files.json"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
 SectionEnd

@@ -29,46 +29,59 @@ window.AquaTuneCatalog = (() => {
     return commits[0].sha;
   }
   function file(repo, revision, path) {
-    if (path.startsWith("https://")) {
-      const url = new URL(path);
-      const [owner,slug] = repo.toLowerCase().split("/");
-      check(url.origin === "https://" + owner + ".github.io" &&
-        url.pathname.toLowerCase().startsWith("/" + slug + "/"),"External URL outside GitHub Pages");
-      return get(url.href);
-    }
     const parts = path.replace(/^\.\//,"").split("/");
     check(parts.every(k => k && k !== "." && k !== ".." && !/[:\\%?#\x00-\x1f]/.test(k)),"Invalid package path");
     return get("https://raw.githubusercontent.com/" + repo + "/" + revision + "/" + parts.map(encodeURIComponent).join("/"));
   }
-  async function listing(repo, ref) {
+  async function listing(repo, kind, ref) {
     const revision = await pin(repo,ref);
     const data = JSON.parse((await file(repo,revision,"manifest.json")).text);
     const entries = [data].flat().filter(e => typeof e?.name === "string" && (e.schemes || /\.m?js$/i.test(e.main)))
-      .map(e => ({...e, kind:e.schemes ? "theme" : "extension"}));
-    check(entries.length,"No installable packages in manifest");
+      .map(e => ({...e, kind:"schemes" in e ? "theme" : "extension"}))
+      .filter(e => e.kind === kind);
+    check(entries.length,"No " + kind + " found in manifest");
+    check(new Set(entries.map(e => e.name.toUpperCase())).size === entries.length,
+      "Duplicate package names in manifest.json");
     return {revision,entries};
   }
   function parseThemes(text) {
-    const result = Object.create(null);
+    if (Array.isArray(text)) return new Map(text);
+    const result = new Map(), defaults = new Map();
     let current;
     for (let line of text.split(/\r?\n/)) {
       line = line.trim();
-      const section = line.match(/^\[([^\]]+)\]/);
-      if (section) { current = result[section[1]] = {}; continue; }
-      if (!current || !line || /^[;#]/.test(line)) continue;
-      const pair = line.match(/^([\w-]+)\s*=\s*([^;]*)(?:;.*)?$/);
-      if (!pair || !pair[2].trim()) continue;
-      const value = pair[2].trim().replace(/^#/,"").toLowerCase();
-      let hex = value;
-      if (/^\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}$/.test(value)) {
-        const channels = value.split(",").map(Number);
-        check(channels.every(n => n <= 255),"Invalid RGB channel");
-        hex = channels.map(n => n.toString(16).padStart(2,"0")).join("");
+      if (!line || /^[;#]/.test(line)) continue;
+      const section = line.match(/^\[(.+)\]/);
+      if (section) {
+        const name = section[1];
+        if (name === "DEFAULT") current = defaults;
+        else {
+          if (!result.has(name)) result.set(name,new Map());
+          current = result.get(name);
+        }
+        continue;
       }
-      check(/^(?:[0-9a-f]{3}){1,2}$/.test(hex), "Unsupported color " + value);
-      current[pair[1].toLowerCase()] = "#" + (hex.length === 3 ? hex.replace(/./g,"$&$&") : hex);
+      const pair = line.match(/^([^:=]+?)\s*[:=]\s*(.*)$/);
+      check(current && pair,"Cannot parse color.ini");
+      if (/^[\w-]+$/.test(pair[1])) current.set(pair[1].toLowerCase(),pair[2].trim());
     }
-    check(Object.keys(result).length,"No color schemes");
+    check(result.size,"No color schemes");
+    for (const [name,values] of result) {
+      const colors = Object.create(null);
+      for (const [key,raw] of new Map([...defaults,...values])) {
+        if (!raw) continue;
+        const value = raw.split(";",1)[0].trim().replace(/^#+/,"").toLowerCase();
+        let hex = value;
+        if (/^\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}$/.test(value)) {
+          const channels = value.split(",").map(Number);
+          check(channels.every(n => n <= 255),"Invalid RGB channel");
+          hex = channels.map(n => n.toString(16).padStart(2,"0")).join("");
+        }
+        check(/^(?:[0-9a-f]{3}){1,2}$/.test(hex), "Unsupported color " + value);
+        colors[key] = "#" + (hex.length === 3 ? hex.replace(/./g,"$&$&") : hex);
+      }
+      result.set(name,colors);
+    }
     return result;
   }
   async function inspect(input) {
@@ -81,14 +94,16 @@ window.AquaTuneCatalog = (() => {
       content.main = input.code;
       files.main = await hash(new TextEncoder().encode(input.code));
     } else {
-      const catalog = await listing(input.repo,input.revision);
+      const catalog = await listing(input.repo,input.kind,input.revision);
       entry = catalog.entries.find(e => e.name === input.name);
       check(entry,"Package unavailable");
       if ("aquatune" in entry)
         check(entry.aquatune?.api === window.AquaTune.apiVersion, "Unsupported AquaTune API");
       revision = entry.branch ? await pin(input.repo,entry.branch) : catalog.revision;
       for (const k of entry.kind === "theme" ? ["schemes","usercss"] : ["main"]) {
-        if (!entry[k]) continue;
+        if (k === "usercss" && !entry[k]) continue;
+        const suffix = {main:/\.m?js$/i, schemes:/\.ini$/i, usercss:/\.css$/i}[k];
+        check(typeof entry[k] === "string" && suffix.test(entry[k]),"Invalid " + k + " file");
         const {text,bytes} = await file(input.repo,revision,entry[k]);
         check(!/^\s*<(?:html|!doctype)/i.test(text),"Unexpected HTML file");
         content[k] = text;
@@ -108,20 +123,26 @@ window.AquaTuneCatalog = (() => {
     const meta = {kind:entry.kind, name:entry.name, files, notes, source, revision, enabled:false};
     if ("aquatune" in entry) meta.aquatune = {api:entry.aquatune.api};
     meta.module = /\.mjs$/i.test(entry.main);
-    if (content.schemes) meta.schemes = Object.keys(parseThemes(content.schemes));
+    if (entry.kind === "theme") meta.schemes = [...parseThemes(content.schemes).keys()];
     data.downloads ||= {};
     data.downloads[ticket] = {...meta,content};
     commit(data);
     return {...meta,ticket};
   }
   function profile(data) {
-    const items = {...base.items,...data.items};
-    for (const [key,enabled] of Object.entries(data.overrides)) {
-      if (!(key in base.items)) continue;
-      if (enabled === null) delete items[key];
-      else items[key] = {...items[key],enabled};
+    const items = {...data.items,...base.items};
+    for (const [key,override] of Object.entries(data.overrides)) {
+      if (!base.items[key]?.identity || override?.identity !== base.items[key].identity) continue;
+      if (override.enabled === null) delete items[key];
+      else items[key] = {...items[key],enabled:override.enabled};
     }
-    return {...base,items,active:[],css:data.css || '',downloads:data.downloads || {},theme:data.theme || base.theme,scheme:data.theme ? data.scheme : base.scheme};
+    const selected = data.theme;
+    const local = Object.hasOwn(base.builtins, selected) || (items[selected]?.kind === "theme" &&
+      (!Object.hasOwn(base.items, selected) || data.themeIdentity === items[selected].identity));
+    let theme = local ? selected : base.theme;
+    if (!Object.hasOwn(base.builtins,theme) && items[theme]?.kind !== "theme") theme = "lagoon";
+    const scheme = items[theme] ? (local ? data.scheme : base.scheme) || items[theme].schemes[0] : null;
+    return {...base,items,css:data.css || "",downloads:data.downloads || {},theme,scheme};
   }
   async function request(op, input) {
     const data = read();
@@ -134,7 +155,7 @@ window.AquaTuneCatalog = (() => {
       const result = await github("search/repositories?" + params);
       return result.items.map(r => ({repo:r.full_name,stars:r.stargazers_count,description:r.description}));
     }
-    if (op === "listing") return listing(input.repo);
+    if (op === "listing") return listing(input.repo,input.kind);
     if (op === "inspect") return inspect(input);
     if (op === "css") {
       check(typeof input.css === "string" && input.css.length <= 65536, "CSS must be at most 64 KiB");
@@ -147,22 +168,28 @@ window.AquaTuneCatalog = (() => {
       const pkg = data.downloads?.[input.ticket];
       check(pkg,"Review package again");
       check(!Object.values(p.items).some(other => other.name === pkg.name),"Already installed");
-      const id = token();
+      const id = "local:" + token();
       pkg.enabled = input.activate && pkg.kind === "extension";
       if (input.activate && pkg.kind === "theme") {
-        data.theme = id; data.scheme = pkg.schemes[0];
+        data.theme = id; data.scheme = pkg.schemes[0]; delete data.themeIdentity;
       }
       data.items[id] = pkg;
       delete data.downloads[input.ticket];
     } else if (op === "discard") {
       delete data.downloads[input.ticket];
     } else if (op === "enable" || op === "disable" || op === "remove") {
-      if (Object.hasOwn(base.items,key)) data.overrides[key] = op === "remove" ? null : op === "enable";
+      check(Object.hasOwn(p.items,key),"Package unavailable");
+      if (Object.hasOwn(base.items,key)) data.overrides[key] = {
+        identity:base.items[key].identity, enabled:op === "remove" ? null : op === "enable"
+      };
       else if (op === "remove") delete data.items[key];
       else data.items[key].enabled = op === "enable";
-      if (op === "remove" && p.theme === key) { data.theme = "lagoon"; data.scheme = null; }
+      if (op === "remove" && data.theme === key) { delete data.theme; delete data.themeIdentity; delete data.scheme; }
     } else if (op === "theme") {
+      check(Object.hasOwn(base.builtins,key) || p.items[key]?.kind === "theme","Theme unavailable");
+      check(!input.scheme || p.items[key]?.schemes.includes(input.scheme),"Scheme unavailable");
       data.theme = key;
+      data.themeIdentity = base.items[key]?.identity;
       data.scheme = input.scheme || null;
     } else if (op === "apply") {
       location.reload();
@@ -190,7 +217,7 @@ window.AquaTuneCatalog = (() => {
       const colors = Object.fromEntries(p.roles.map((key,i) => [key, "#" + defaults[i]]));
       if (selected?.schemes) {
         const schemes = parseThemes(selected.schemes);
-        Object.assign(colors, schemes[p.scheme] || Object.values(schemes)[0]);
+        Object.assign(colors, schemes.get(p.scheme) || schemes.values().next().value);
       }
       for (const [k,v] of Object.entries(colors || {})) {
         const set = (name,value) => document.documentElement.style.setProperty("--spice-" + name,value);

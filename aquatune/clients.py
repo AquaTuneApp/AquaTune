@@ -5,13 +5,12 @@ import io
 import json
 import os
 import re
-import shutil
 import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from . import __version__, runtime, themes
-from .core import Error, config_dir, digest, encode, read_json, resource, write
+from .core import Error, config_dir, digest, encode, package_identity, read_json, resource, write
 
 
 def fast_binary():
@@ -24,6 +23,33 @@ def fast_binary():
         if binary.is_file():
             return str(binary)
     return "spotifast"
+
+
+def desktop(store, args):
+    """Request the center page from Spotifast, including when started from the desktop."""
+    import subprocess
+
+    signal = store.root / "open-marketplace"
+    write(signal, b"1")
+    try:
+        if subprocess.run(
+            [args.spotifast_bin, "show"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=4,
+            check=False,
+        ).returncode:
+            subprocess.Popen(
+                [args.spotifast_bin],
+                start_new_session=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+    except (OSError, subprocess.TimeoutExpired):
+        signal.unlink(missing_ok=True)
+        raise Error(
+            "Open Spotify and choose Marketplace, or install the AquaTune Spotifast adapter."
+        ) from None
 
 
 def process_image(pid):
@@ -46,79 +72,31 @@ def spotify_root(explicit=None):
         return Path(explicit).expanduser()
     if sys.platform == "win32":
         candidates = [config_dir() / "Spotify"]
-        for parent in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
-            if os.environ.get(parent):
-                candidates.append(Path(os.environ[parent]) / "Spotify")
-        binary = shutil.which("Spotify.exe")
-        if binary:
-            candidates.append(Path(binary).resolve().parent)
-        return next(
-            (
-                p
-                for p in candidates
-                if (p / "Apps/xpui.spa").is_file() or (p / "Apps/xpui/index.html").is_file()
-            ),
-            None,
-        )
-    candidates = [
-        config_dir() / "Spotify",
-        Path("/Applications/Spotify.app/Contents/Resources"),
-        Path("/opt/spotify"),
-        Path("/usr/share/spotify"),
-        Path("/usr/lib/spotify"),
-        Path.home() / ".local/share/spotify",
-        Path.home()
-        / ".local/share/flatpak/app/com.spotify.Client/current/active/files/extra/share/spotify",
-        Path("/var/lib/flatpak/app/com.spotify.Client/current/active/files/extra/share/spotify"),
-    ]
-    binary = shutil.which("spotify")
-    if binary:
-        candidates.insert(0, Path(binary).resolve().parent)
-    return next((p for p in candidates if (p / "Apps").is_dir()), None)
+        if os.environ.get("LOCALAPPDATA"):
+            candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Spotify")
+    else:
+        candidates = [Path.home() / ".local/share/spotify", config_dir() / "Spotify"]
+    return next(
+        (
+            p
+            for p in candidates
+            if (p / "Apps/xpui.spa").is_file() or (p / "Apps/xpui/index.html").is_file()
+        ),
+        None,
+    )
 
 
 def fast_config(explicit=None):
     if explicit:
         return Path(explicit).expanduser()
-    standard = config_dir() / "spotifast"
     if sys.platform == "win32":
         return config_dir() / "paolino" / "spotifast" / "config"
-    if sys.platform == "linux" and not standard.exists():
-        flatpak = Path.home() / ".var/app/rocks.spotifast.Spotifast/config/spotifast"
-        if flatpak.is_dir():
-            return flatpak
-    return standard
+    return config_dir() / "spotifast"
 
 
 def record(store, kind, path):
     key = digest(os.fsencode(path.resolve()))
     return store.root / "backups" / kind / f"{key}.json"
-
-
-def put_or_delete(path, data, mode=0o600):
-    if data is None:
-        path.unlink(missing_ok=True)
-    else:
-        write(path, data, mode)
-
-
-def replace_files(root, changes):
-    # Restore already-written files if a later write fails.
-    done = []
-    try:
-        for name, data in changes.items():
-            target = root / name
-            if target.is_symlink():
-                raise Error(f"Refusing to modify symlink {target}")
-            previous = target.read_bytes() if target.exists() else None
-            if previous != data:
-                mode = target.stat().st_mode & 0o777 if target.exists() else 0o600
-                put_or_delete(target, data, mode)
-                done.append((target, previous, mode))
-    except Exception:
-        for target, previous, mode in reversed(done):
-            put_or_delete(target, previous, mode)
-        raise
 
 
 def running(name):
@@ -137,9 +115,13 @@ def running(name):
     return False
 
 
-def check_fast_running(path):
-    if path.resolve() == fast_config().resolve() and running(fast_name()):
-        raise Error("Quit Spotifast (including its tray icon) before changing theme selection")
+class PlayerOpen(Error):
+    pass
+
+
+def check_fast_running():
+    if running(fast_name()):
+        raise PlayerOpen("Quit Spotifast (including its tray icon) before changing theme selection")
 
 
 def setup(store, explicit=None):
@@ -153,60 +135,67 @@ def setup(store, explicit=None):
     return "Spotify is ready. Open Marketplace beside Home."
 
 
-def fast(store, path, action):
+def fast_changes(store, path, profile, action="apply"):
+    if path.is_symlink():
+        raise Error("Spotifast needs a regular configuration directory")
     path = path.resolve()
-    if not (path / "settings.json").is_file() or (path / "settings.json").is_symlink():
+    config = path / "settings.json"
+    if not config.is_file() or config.is_symlink():
         raise Error(f"Open Spotifast once or set --spotifast-config. No settings.json in {path}")
     selected = "AquaTune.json"
-    rel = "themes/" + selected
-    dest = path / rel
+    dest = path / "themes" / selected
     state = record(store, "spotifast", path)
     if dest.parent.is_symlink() or dest.is_symlink():
         raise Error("Spotifast needs a regular themes folder and palette")
-    with store.edit() as profile:
-        settings = read_json(path / "settings.json")
-        fields = ("custom_theme", "custom_theme_cache")
-        current = dest.read_bytes() if dest.exists() else None
-        old = read_json(state, {})
-        if not old:
-            if action == "restore":
-                raise Error("No Spotifast backup for this profile")
-            old = {
-                "settings": {k: settings[k] for k in fields if k in settings},
-                "palette": store.put(current) if current is not None else None,
-            }
-            write(state, encode(old))
-        if action == "backup":
-            return str(state)
-        if "installed" not in old and old["palette"] != (
-            digest(current) if current is not None else None
-        ):
-            raise Error("Palette changed since backup. Preserve your edits before proceeding.")
-        if "installed" in old and (current is None or digest(current) != old["installed"]):
-            raise Error("AquaTune.json changed outside AquaTune. Preserve your edits before proceeding.")
-        changes = {}
+    settings = read_json(config)
+    fields = ("custom_theme", "custom_theme_cache")
+    current = dest.read_bytes() if dest.exists() else None
+    old = read_json(state, {})
+    if not old:
         if action == "restore":
-            changes[rel] = store.get(old["palette"]) if old["palette"] else None
-            if settings.get("custom_theme") == selected:
-                check_fast_running(path)
-                for key in fields:
-                    settings.pop(key, None)
-                settings.update(old["settings"])
-                changes["settings.json"] = encode(settings)
-        else:
-            colors, _ = themes.palette(store, profile)
-            changes[rel] = encode(themes.spotifast(colors))
-            if settings.get("custom_theme") != selected:
-                check_fast_running(path)
-                settings["custom_theme"] = selected
-                settings.pop("custom_theme_cache", None)
-                changes["settings.json"] = encode(settings)
-        replace_files(path, changes)
-        if action == "restore":
-            state.unlink()
-        else:
-            write(state, encode({**old, "installed": digest(changes[rel])}))
-        return str(dest)
+            raise Error("No Spotifast backup for this profile")
+        old = {
+            "settings": {k: settings[k] for k in fields if k in settings},
+            "palette": store.put(current) if current is not None else None,
+        }
+    if action == "backup":
+        return {state: encode(old)}
+    if old.get("installed", old["palette"]) != (digest(current) if current is not None else None):
+        raise Error("AquaTune.json changed outside AquaTune. Preserve your edits before proceeding.")
+    changes = {}
+    if action == "restore":
+        changes[dest] = store.get(old["palette"]) if old["palette"] else None
+        if settings.get("custom_theme") == selected:
+            check_fast_running()
+            for key in fields:
+                settings.pop(key, None)
+            settings.update(old["settings"])
+            changes[config] = encode(settings)
+        changes[state] = None
+    else:
+        colors, _ = themes.palette(store, profile)
+        changes[dest] = encode(themes.spotifast(colors))
+        if settings.get("custom_theme") != selected:
+            check_fast_running()
+            settings["custom_theme"] = selected
+            settings.pop("custom_theme_cache", None)
+            changes[config] = encode(settings)
+        changes[state] = encode({**old, "installed": digest(changes[dest])})
+    return changes
+
+
+def reset_palette(store, path, profile):
+    state = read_json(record(store, "spotifast", path), {})
+    if "installed" in state and read_json(path / "settings.json").get("custom_theme") == "AquaTune.json":
+        return fast_changes(store, path, profile)
+    return {}
+
+
+def fast(store, path, action):
+    changes = {}
+    with store.edit(changes) as profile:
+        changes.update(fast_changes(store, path, profile, action))
+    return str(record(store, "spotifast", path) if action == "backup" else path / "themes/AquaTune.json")
 
 
 MARKER = b"<!-- aquatune:managed -->"
@@ -215,19 +204,21 @@ MARKER = b"<!-- aquatune:managed -->"
 def assets(store, profile):
     colors, _ = themes.palette(store, {**profile, "theme": "lagoon", "scheme": None})
     result = {"aquatune.css": themes.spotify(colors, "").encode()}
-    catalog = (
-        resource("index.html")
-        .replace("/app.js", "/aquatune-ui.js")
-        .replace("/app.css", "/aquatune-ui.css")
-    )
+    catalog = resource("index.html")
     result["aquatune-ui.css"] = resource("app.css").encode()
     result["aquatune-ui.js"] = resource("app.js").encode()
     items = {}
     for key, item in profile["items"].items():
-        content = {part: store.get(sha).decode("utf-8-sig") for part, sha in item["files"].items()}
+        content = {}
+        for part, sha in item["files"].items():
+            blob = store.get(sha)
+            content[part] = (
+                list(themes.schemes(blob).items()) if part == "schemes" else blob.decode("utf-8-sig")
+            )
         items[key] = {
             **item,
             "source": Path(item["source"]).name if not item["revision"] else item["source"],
+            "identity": package_identity(item),
             "content": content,
         }
     data = {
@@ -239,6 +230,9 @@ def assets(store, profile):
         "version": __version__,
     }
     header = (
+        "(() => { if (window.Spicetify || window.AquaTune || window.AquaTuneCatalog) return;\n"
+        "const style = document.createElement('link'); style.rel='stylesheet'; "
+        "style.href='/aquatune.css'; document.head.append(style);\n"
         "window.AquaTuneProfile="
         + json.dumps(data)
         + ";\nwindow.AquaTunePage="
@@ -246,7 +240,13 @@ def assets(store, profile):
         + ";\n"
     )
     result["aquatune.js"] = (
-        header + runtime.browser() + "\n" + resource("catalog.js") + "\n" + resource("spotify.js")
+        header
+        + runtime.browser()
+        + "\n"
+        + resource("catalog.js")
+        + "\n"
+        + resource("spotify.js")
+        + "\n})();"
     ).encode()
     return result
 
@@ -254,10 +254,14 @@ def assets(store, profile):
 def insert(html, files):
     if MARKER in html:
         raise Error("AquaTune markup already present. Use the original backup.")
+    if re.search(
+        rb"""spicetify|(?:src|href)\s*=\s*['"]?/?(?:extensions/|helper/|user\.css)""", html, re.I
+    ):
+        raise Error("Spotify already has another customization. Restore a clean client first.")
     tail = re.search(rb"</body\s*>", html, re.I)
     if tail is None:
         raise Error("Unrecognized Spotify HTML entry point")
-    tags = [MARKER, b'<link rel="stylesheet" href="/aquatune.css">']
+    tags = [MARKER]
     for name in files:
         if name == "aquatune.js":
             tags.append(f'<script defer src="/{name}"></script>'.encode())
@@ -275,7 +279,16 @@ def check_zip(z):
         raise Error("Unexpected Spotify archive layout or size")
     if any(n.startswith("aquatune") for n in names):
         raise Error("Archive already contains AquaTune files. Recover the original backup.")
+    check_customization(names)
     insert(z.read("index.html"), {})
+
+
+def check_customization(names):
+    if any(
+        "spicetify" in name.lower() or name.lower().split("/")[0] in {"extensions", "user.css"}
+        for name in names
+    ):
+        raise Error("Spotify already has another customization. Restore a clean client first.")
 
 
 def pack(data, files):
@@ -291,10 +304,29 @@ def pack(data, files):
     return out.getvalue()
 
 
+def private_spotify(target, apps):
+    if target.absolute() != target.resolve():
+        return False
+    if sys.platform == "win32":
+        from .windows import private_path
+
+        return all(private_path(p) for p in {apps.parent, apps, target.parent, target})
+    private = False
+    for path in (target, *target.parents):
+        info = path.stat()
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            return False
+        if path != target and not info.st_mode & 0o011:
+            private = True
+        if private and apps.parent.is_relative_to(path):
+            return True
+    return False
+
+
 def spotify(store, path, action, *, refresh=False):
     if not path:
         raise Error("Spotify Desktop not found. Pass --spotify-path /path/to/spotify")
-    if sys.platform == "win32" and action != "backup" and running("Spotify.exe"):
+    if action != "backup" and running("Spotify.exe" if sys.platform == "win32" else "spotify"):
         raise Error("Quit Spotify (including its tray icon) before changing its interface")
     apps = path if path.name == "Apps" else path / "Apps"
     folder = apps / "xpui"
@@ -303,11 +335,25 @@ def spotify(store, path, action, *, refresh=False):
     target = root / name
     if not target.is_file() or target.is_symlink():
         raise Error(f"No regular Spotify UI found at {target}")
+    if action == "apply" and not private_spotify(target, apps):
+        raise Error("Spotify must be a private installation owned by your user.")
+    if unpacked and action != "restore":
+        check_customization(file.name for file in root.iterdir())
     state = record(store, "spotify", target)
-    with store.edit() as profile:
+    changes = {}
+    with store.edit(changes) as profile:
         current = target.read_bytes()
         checksum = digest(current)
         old = read_json(state, {})
+        extras = {}
+        for asset, expected in old.get("assets", {}).items():
+            if not unpacked or not re.fullmatch(r"aquatune(?:-[a-z0-9-]+)?\.(css|js)", asset):
+                raise Error("Invalid backup record")
+            file = root / asset
+            if file.is_symlink() or (file.exists() and digest(file.read_bytes()) != expected):
+                raise Error(f"{file} changed outside AquaTune")
+            if file.exists():
+                extras[asset] = expected
         if old and checksum not in (old["original"], old.get("installed")):
             if not (action == "backup" and refresh):
                 raise Error(
@@ -325,40 +371,27 @@ def spotify(store, path, action, *, refresh=False):
                         check_zip(z)
                 except BadZipFile as exc:
                     raise Error("Invalid xpui.spa archive") from exc
-            old = {"original": store.put(current)}
-            write(state, encode(old))
+            old = {"original": store.put(current), "assets": extras}
         if action == "backup":
+            changes[state] = encode(old)
             return str(state)
         original = store.get(old["original"])
-        extras = old.get("assets", {})
-        for asset, expected in extras.items():
-            if not re.fullmatch(r"aquatune(?:-[a-z0-9-]+)?\.(css|js)", asset):
-                raise Error("Invalid backup record")
-            file = root / asset
-            if file.exists() and digest(file.read_bytes()) != expected:
-                raise Error(f"{file} changed outside AquaTune")
-        changes = dict.fromkeys(extras)
+        changes.update(dict.fromkeys(root / asset for asset in extras))
         if action == "restore":
-            changes[name] = original
+            changes[target] = original
+            changes[state] = None
         else:
             files = assets(store, profile)
             if unpacked:
                 for file in files:
                     if file not in extras and (root / file).exists():
                         raise Error(f"Refusing to overwrite {root / file}")
-                changes.update(files)
-                changes[name] = insert(original, files)
+                changes.update({root / file: data for file, data in files.items()})
+                changes[target] = insert(original, files)
             else:
-                changes[name] = pack(original, files)
-        replace_files(root, changes)
-        if action == "restore":
-            state.unlink()
-        else:
+                changes[target] = pack(original, files)
             hashes = {k: digest(v) for k, v in files.items()} if unpacked else {}
-            write(
-                state,
-                encode(
-                    {"original": old["original"], "installed": digest(changes[name]), "assets": hashes}
-                ),
+            changes[state] = encode(
+                {"original": old["original"], "installed": digest(changes[target]), "assets": hashes}
             )
         return str(target)

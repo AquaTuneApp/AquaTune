@@ -7,7 +7,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 
 from . import __version__, runtime, themes
-from .core import Error, digest, resource
+from .core import Error, resource, storage_id
 from .player import Player, command
 
 
@@ -16,8 +16,6 @@ def entry(store, key):
     item = profile["items"].get(key)
     if not item or item.get("kind") != "extension" or not item.get("enabled"):
         raise Error("Enable the extension before opening it.")
-    if item["source"].lower() == "spikerko/spicy-lyrics":
-        raise Error("The Spicy Lyrics service requires the Spotify desktop interface.")
     script = store.get(item["files"]["main"]).decode("utf-8-sig")
     return {**item, "content": {"main": script}}, themes.palette(store, profile)[0]
 
@@ -40,7 +38,7 @@ def run(store, args):
     glib, gtk, webkit = bindings()
     gtk.init()
     player = Player(args.spotifast_bin)
-    identity = digest((args.id + "\n" + item["source"]).encode())
+    identity = storage_id(args.id, item["source"])
     base = f"https://{identity[:32]}.aquatune.invalid/"
     root = store.root / "web" / identity
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -94,7 +92,11 @@ def run(store, args):
         if args.owner and not Path(f"/proc/{args.owner}/exe").exists():
             return None
         current = store.read()["items"].get(args.id, {})
-        if not current.get("enabled") or current.get("files") != item["files"]:
+        if (
+            not current.get("enabled")
+            or current.get("files") != item["files"]
+            or current.get("source") != item["source"]
+        ):
             return None
         for _ in range(4):
             try:

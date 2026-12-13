@@ -57,7 +57,7 @@ The preview omits the optional MilkDrop and Soloist visualizers on both platform
 
 ## First launch
 
-Open Spotify Desktop once and quit it fully before applying changes. Use a writable installation. Start the bundled Spotifast build to use its Marketplace. After its first launch, close it and run `aquatune apply spotifast` to set the shared palette.
+Open Spotify Desktop once and quit it fully before applying changes. Use a private, writable installation owned by your user. AquaTune looks in ~/.local/share/spotify and the user configuration directory on Linux, and in %APPDATA% and %LOCALAPPDATA% on Windows. Shared or already customized clients are unsupported. Start the bundled Spotifast build to use its Marketplace. After its first launch, close it and run `aquatune apply spotifast` to set the shared palette.
 
 ```sh
 aquatune status
@@ -79,9 +79,11 @@ aquatune theme lagoon
 aquatune apply spotify
 ```
 
-`aquatune import` reads a local Spicetify profile and leaves imported scripts disabled. `aquatune open` opens Marketplace in the adapted Spotifast client. `aquatune run` starts an optional local browser panel for development.
+`aquatune import` reads a local Spicetify profile and leaves imported scripts disabled. `aquatune open` opens Marketplace in the adapted Spotifast client.
 
-AquaTune stores profiles and original files in `%APPDATA%\aquatune` on Windows and `$XDG_CONFIG_HOME/aquatune` or `~/.config/aquatune` on Linux. Use `aquatune restore spotify` to restore Spotify's original UI or `aquatune restore spotifast` to restore its palette. The native page is compiled into the adapted player. After a Spotify update, run `aquatune backup spotify --refresh` only after verifying the new client is clean.
+Spotify stores in-player downloads locally. The CLI exports your shared packages, including disabled scripts, into the private client when you apply. Spotify remembers decisions for the reviewed source and file hashes. Review older name-only approvals again. Spotifast installs a theme after you confirm the restart. If the player must exit before its settings can change, the download remains available until the change succeeds.
+
+AquaTune stores profiles and original files in `%APPDATA%\aquatune` on Windows and `$XDG_CONFIG_HOME/aquatune` or `~/.config/aquatune` on Linux. Use `aquatune restore spotify` to restore Spotify's original UI or `aquatune restore spotifast` to restore its palette. The native page is compiled into the adapted player. After a Spotify update, run `aquatune backup spotify --refresh` only after verifying the new client is clean. Then run `aquatune apply spotify`. Preserve any manually edited files first.
 
 ## Write one plugin for both players
 

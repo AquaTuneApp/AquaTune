@@ -153,9 +153,16 @@ def parse(data):
     return valid
 
 
-def listing(repo, ref=None):
+def listing(repo, ref=None, kind=None):
     sha = pin(repo, ref or "HEAD")
-    return sha, parse(raw(repo, sha, "manifest.json"))
+    entries = parse(raw(repo, sha, "manifest.json"))
+    if kind is not None:
+        entries = [entry for entry in entries if entry["kind"] == kind]
+        if not entries:
+            raise Error(f"No {kind} found in manifest.json")
+        if len({entry["name"].casefold() for entry in entries}) != len(entries):
+            raise Error("Duplicate package names in manifest.json")
+    return sha, entries
 
 
 def choose(entries, name):
@@ -176,7 +183,7 @@ def scan(code):
     if names - SUPPORTED:
         notes.append("Requires additional APIs: " + ", ".join(sorted(names - SUPPORTED)))
     if re.search(r"querySelector|getElements?By|MutationObserver", code):
-        notes.append("Uses DOM selectors. Spotifast has a separate extension panel.")
+        notes.append("Uses DOM selectors. Native Spotifast controls may be unavailable.")
     if re.search(r"\b(fetch|XMLHttpRequest|WebSocket)\b", code):
         notes.append("Requests network access. The lightweight engine runs offline.")
     return notes
@@ -221,24 +228,9 @@ def collect(entry, source, revision, read):
     blobs = {}
     for field, path in paths.items():
         suffix = {"main": (".js", ".mjs"), "schemes": ".ini", "usercss": ".css"}[field]
-        if revision and isinstance(path, str) and path.startswith("https://"):
-            owner, repo = source.split("/")
-            url = urlsplit(path)
-            if (
-                url.netloc.lower() != owner.lower() + ".github.io"
-                or not url.path.lower().startswith("/" + repo.lower() + "/")
-                or url.query
-                or url.fragment
-            ):
-                raise Error("External package URL outside its repository's GitHub Pages")
-            if not relative(unquote(url.path[1:])).lower().endswith(suffix):
-                raise Error("Unexpected GitHub Pages file type")
-            data = download(path)
-            notes.append("GitHub Pages content is pinned by its file hash only.")
-        elif not relative(path).lower().endswith(suffix):
+        if not relative(path).lower().endswith(suffix):
             raise Error(f"Expected {suffix} for {field}")
-        else:
-            data = read(path)
+        data = read(path)
         text = data.decode("utf-8-sig")
         if text.lstrip().lower().startswith(("<!doctype html", "<html")):
             raise Error(f"Unexpected file content in {path}")
@@ -265,7 +257,7 @@ def collect(entry, source, revision, read):
         meta["web"] = True
     if source.lower() == "spikerko/spicy-lyrics":
         notes.append(
-            "Spicy Lyrics asks for consent. AquaTune does not provide a Spotify session token. Lyrics may be unavailable."
+            "Spicy Lyrics support is unverified. AquaTune does not provide a Spotify session token."
         )
     if entry["kind"] == "theme":
         if "schemes" not in blobs:
@@ -278,13 +270,13 @@ def direct(path):
     return {"name": Path(path).stem, "main": path, "kind": "extension"}
 
 
-def remote(repo, name=None, ref=None, direct_path=None, manifest_sha=None):
+def remote(repo, name=None, ref=None, direct_path=None, manifest_sha=None, kind=None):
     repo_id(repo)
     if direct_path:
         revision = pin(repo, ref or "HEAD")
         entry = direct(direct_path)
     else:
-        revision, entries = listing(repo, manifest_sha or ref)
+        revision, entries = listing(repo, manifest_sha or ref, kind)
         entry = choose(entries, name)
         if entry.get("branch") and not ref:
             revision = pin(repo, entry["branch"])
@@ -303,6 +295,10 @@ def install_source(source, name=None, ref=None):
             raise Error("Use a GitHub repository, blob link or raw file link")
         if len(parts) < 4:
             raise Error("Expected a full GitHub file URL")
+        if parts[2:4] in (["refs", "heads"], ["refs", "tags"]):
+            del parts[2:4]
+            if len(parts) < 4:
+                raise Error("Expected a ref and a file name")
         path = "/".join(parts[3:])
         return remote(
             "/".join(parts[:2]), name, ref or parts[2], None if path == "manifest.json" else path
@@ -337,8 +333,9 @@ def stage(store, package):
     return {"ticket": ticket, **package.meta}
 
 
-def finish(store, ticket, activate=False):
-    with store.edit() as p:
+def finish(store, ticket, activate=False, *, apply_theme=None):
+    changes = {}
+    with store.edit(changes) as p:
         meta = p.get("downloads", {}).pop(ticket, None)
         if not meta:
             raise Error("Download unavailable. Download the package again.")
@@ -352,4 +349,6 @@ def finish(store, ticket, activate=False):
         p["items"][key] = {**meta, "enabled": activate and meta["kind"] == "extension"}
         if activate and meta["kind"] == "theme":
             p.update(theme=key, scheme=meta["schemes"][0])
+            if apply_theme:
+                changes.update(apply_theme(p))
     return key
