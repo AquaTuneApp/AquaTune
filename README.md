@@ -71,7 +71,7 @@ aquatune check ./rewind-ten
 aquatune test ./rewind-ten --press 1
 ```
 
-See the [tutorial](docs/plugin-tutorial.md), [API and theme guide](docs/development.md), [independent implementation record](docs/clean-room.md) and [roadmap](docs/roadmap.md). The [website](site/) includes an interactive demo that runs without an account or audio.
+See the [tutorial](docs/plugin-tutorial.md), [API and theme guide](docs/development.md), [independent implementation record](docs/clean-room.md) and [roadmap](docs/roadmap.md). The [website](https://aquatuneapp.github.io/) ([source](site/)) includes an interactive demo that runs without an account or audio.
 
 ## License
 
