@@ -2,7 +2,7 @@
 
 AquaTune is a plugin and theme manager for Spotify Desktop and [Spotifast](https://spotifast.rocks/). It targets Windows and Linux. The project includes a command-line interface, an in-player Marketplace and a JavaScript API shared by both players.
 
-[Preview the website](https://htmlpreview.github.io/?https://github.com/AquaTuneApp/AquaTune/blob/main/site/index.html) · [Explore the site files](site/) · [License](LICENSE)
+[Open the website](https://aquatuneapp.github.io/) · [Explore the site files](site/) · [License](LICENSE)
 
 ## Try the demo
 
