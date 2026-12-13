@@ -250,7 +250,7 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape") menu.open = false; });
   syncControls();
   const update = window.AquaTuneBridge({send, root:menu, storage:localStorage, initial:read(),
-    client:"spotify", mode:"web", pages, mount, noticeRoot:document.body});
+    client:"spotify", mode:"web", pages, mount, overlayRoot:document.body});
   window.AquaTuneBrowser(window.AquaTuneProfile.version);
   setInterval(() => update(read()), 400);
   window.AquaTuneCatalog.activate();

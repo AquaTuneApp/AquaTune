@@ -57,8 +57,21 @@ body, #main, [data-testid="main-view-container"], .Root__main-view {
 .aquatune-control[disabled] { opacity:.45; cursor:default; }
 .aquatune-control > span:last-child, .aquatune-fallback > span:first-child { display:none; }
 .aquatune-control svg { display:block; width:17px; height:17px; fill:currentColor; }
-#aquatune-panel .sf-notices:not(:empty) { display: block; }
-#aquatune-panel .sf-dialog { background: var(--spice-card); color: inherit; }
+body > .sf-dialog {
+  position:fixed; inset:0; margin:auto; box-sizing:border-box; width:max-content;
+  min-width:min(320px,88vw); max-width:min(680px,90vw); max-height:80vh; overflow:auto;
+  border:1px solid #ffffff26; border-radius:16px; padding:22px;
+  background:var(--spice-card,#26272c); color:var(--spice-text,#fff);
+  box-shadow:0 18px 70px #0008; font:14px/1.5 system-ui; -webkit-app-region:no-drag;
+}
+body > .sf-dialog::backdrop { background:#0009; }
+body > .sf-dialog > h3 { margin:0 0 16px; font-size:1.35rem; font-weight:700; }
+body > .sf-dialog button {
+  cursor:pointer; border:1px solid #ffffff26; border-radius:18px; margin:3px; padding:7px 14px;
+  background:var(--spice-main,#17181a); color:inherit; font:600 14px system-ui;
+}
+body > .sf-dialog button:hover { background:#ffffff1c; }
+body > .sf-dialog > button:last-child { margin-top:16px; color:var(--spice-button,#57dafa); }
 
 #aquatune-panel[open] { position: relative; }
 #aquatune-panel[open] > :not(summary, dialog) { margin: 10px 0 3px; }

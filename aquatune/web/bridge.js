@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Small, host-neutral surface for classic Spicetify extensions.
 window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "AquaTune",
-  client = "spotify", mode = "web", pages, mount, noticeRoot = root, onError}) {
+  client = "spotify", mode = "web", pages, mount, overlayRoot = root, onError}) {
   let state = {};
   const listeners = Object.create(null);
   const element = (tag, text) => {
@@ -12,7 +12,7 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
   const notices = element("div");
   notices.className = "sf-notices";
   notices.setAttribute("role", "status");
-  noticeRoot.append(notices);
+  overlayRoot.append(notices);
   function showNotification(text, error = false, duration = 3500) {
     const line = element("div", String(text));
     if (error) line.style.color = "#ff8787";
@@ -302,9 +302,11 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
 
   const modal = element("dialog");
   modal.className = "sf-dialog";
-  root.append(modal);
+  // A closed <details> menu suppresses the layout of its descendants, even modal dialogs.
+  overlayRoot.append(modal);
   const PopupModal = {
     display({title, content}) {
+      modal.setAttribute("aria-label", title || "AquaTune");
       const close = element("button", "Close");
       close.onclick = () => modal.close();
       modal.replaceChildren(element("h3", title));

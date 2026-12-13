@@ -169,6 +169,21 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     assert page.get_by_text("Track notes").count() == 0
     assert page.locator(".Root .Root__main-view main").count() == 1
     assert page.locator(".Root__now-playing-bar .main-nowPlayingWidget-nowPlaying").count() == 1
+    assert not page.locator("#aquatune-panel").evaluate("menu=>menu.open")
+    page.evaluate("""() => {
+      const action = document.createElement("button");
+      action.textContent = "15 min";
+      action.onclick = () => { Spicetify.Player.pause(); Spicetify.PopupModal.hide(); };
+      new Spicetify.Playbar.Button("Timer", "clock", self => {
+        Spicetify.PopupModal.display({title:"Timer", content:action});
+        self.deregister();
+      });
+    }""")
+    page.get_by_role("button", name="Timer").click()
+    modal = page.get_by_role("dialog", name="Timer")
+    assert modal.is_visible() and modal.bounding_box()["width"] >= 300
+    modal.get_by_role("button", name="15 min").click()
+    assert not modal.is_visible()
     page.evaluate("""() => {
       const {Playbar, Platform, Keyboard} = Spicetify;
       const history = Platform.History;
