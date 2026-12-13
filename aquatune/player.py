@@ -81,6 +81,7 @@ class Player:
         try:
             proc = subprocess.run(
                 [self.binary, *args],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

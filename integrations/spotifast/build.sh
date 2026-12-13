@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
-test "$#" -eq 1 || { echo "Pass a Spotifast 0.18.0 source directory" >&2; exit 2; }
+case "$#:${2:-}" in
+1:|2:windows) ;;
+*) echo "Usage: build.sh /path/to/spotifast-0.18.0 [windows]" >&2; exit 2 ;;
+esac
 upstream=$1
 rev=fbda30df6d7420b8bb07d1541c69455cc2005bdd
 test "$(git -C "$upstream" rev-parse HEAD)" = "$rev" || {
@@ -19,8 +22,21 @@ git apply --unidiff-zero --check "$root/integrations/spotifast/0.18.0.patch"
 git apply --unidiff-zero "$root/integrations/spotifast/0.18.0.patch"
 grep -q -F "aquatune::page(app, ui)" src/ui/mod.rs || { echo "Missing page hook" >&2; exit 1; }
 cp "$root/integrations/spotifast/aquatune.rs" "$root/packaging/aquatune.png" src/ui/
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/build/native-target}"
-cargo build --release --locked
-install -m755 "$CARGO_TARGET_DIR/release/spotifast" "$root/dist/spotifast"
+if test "${2:-}" = windows; then
+    target=x86_64-pc-windows-gnu
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/build/native-win-target}"
+    export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="${CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER:-x86_64-w64-mingw32-gcc}"
+    printf '1 ICON "packaging/windows/spotifast.ico"\n' > spotifast.rc
+    x86_64-w64-mingw32-windres spotifast.rc -O coff -o spotifast.o
+    cargo rustc --bin spotifast --release --locked --target "$target" --no-default-features -- -C link-arg="$work/spotifast.o"
+    name=spotifast.exe
+    binary="$CARGO_TARGET_DIR/$target/release/$name"
+else
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/build/native-target}"
+    cargo build --release --locked
+    name=spotifast
+    binary="$CARGO_TARGET_DIR/release/$name"
+fi
+install -m755 "$binary" "$root/dist/$name"
 install -m644 LICENSE "$root/dist/LICENSE.spotifast"
-printf 'Built %s\n' "$root/dist/spotifast"
+printf 'Built %s\n' "$root/dist/$name"

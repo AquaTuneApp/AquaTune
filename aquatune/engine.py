@@ -3,17 +3,21 @@
 
 import json
 import os
+import secrets
 import socket
 import sys
 from pathlib import Path
 
+from . import clients
 from .core import Error, digest, encode, read_json, resource, write
 from .player import Player
 
 
 class Extension:
     def __init__(self, store, key, code, state):
-        sys.path.append(str(Path.home() / ".local/share/aquatune/python"))
+        local = str(Path.home() / ".local/share/aquatune/python")
+        if sys.platform != "win32" and local not in sys.path:
+            sys.path.append(local)
         import quickjs
 
         self.memory = store.root / "storage" / (digest(key.encode()) + ".json")
@@ -26,6 +30,7 @@ class Extension:
         self.ctx.eval(resource("bridge.js"))
         self.ctx.set("initialStorage", self.ctx.parse_json(json.dumps(read_json(self.memory, {}))))
         self.ctx.set("initialPlayer", self.ctx.parse_json(json.dumps(state)))
+        self.ctx.set("hostPlatform", "Win32" if sys.platform == "win32" else "Linux x86_64")
         self.ctx.eval(resource("native.js"))
         self.ctx.eval("(function(){\n" + code + "\n})();")
 
@@ -42,15 +47,44 @@ class Extension:
         return result
 
 
+def _endpoint(root):
+    if sys.platform != "win32":
+        return socket.AF_UNIX, str(root / "engine.sock"), None
+    info = read_json(root / "engine.json", {})
+    port, secret = info.get("port"), info.get("secret")
+    if (
+        type(port) is not int
+        or not 1 <= port <= 65535
+        or not isinstance(secret, str)
+        or len(secret) != 64
+    ):
+        raise ValueError("Invalid engine endpoint")
+    return socket.AF_INET, ("127.0.0.1", port), secret
+
+
+def _request(data, secret):
+    request = json.loads(data)
+    if not isinstance(request, dict):
+        raise ValueError("Invalid engine request")
+    if secret is not None:
+        given = request.get("secret")
+        if not isinstance(given, str) or not secrets.compare_digest(given.encode(), secret.encode()):
+            raise ValueError("Invalid engine key")
+    return request
+
+
 def runtime_query(store, key=None, index=None):
     try:
-        with socket.socket(socket.AF_UNIX) as conn:
+        family, address, secret = _endpoint(store.root)
+        with socket.socket(family) as conn:
             conn.settimeout(3)
-            conn.connect(str(store.root / "engine.sock"))
-            conn.sendall(encode({"key": key, "index": index}))
+            conn.connect(address)
+            conn.sendall(encode({"key": key, "index": index, "secret": secret}))
+            conn.shutdown(socket.SHUT_WR)
             with conn.makefile("rb") as stream:
-                return json.load(stream)
-    except (OSError, ValueError, AttributeError):
+                reply = json.load(stream)
+                return reply if isinstance(reply, dict) else {}
+    except (OSError, ValueError, AttributeError, Error):
         return {}
 
 
@@ -58,26 +92,41 @@ def run(store, args):
     owner = os.getppid()
     root = store.root
     root.mkdir(parents=True, mode=0o700, exist_ok=True)
-    path = root / "engine.sock"
+    windows = sys.platform == "win32"
+    path = root / ("engine.json" if windows else "engine.sock")
+    parent = clients.process_image(owner)
+
+    def alive():
+        if windows:
+            return parent is not None and clients.process_image(owner) == parent
+        return os.getppid() == owner
+
     client = args.spotifast_bin
-    if client == "spotifast" and Path(f"/proc/{owner}/exe").resolve().name == "spotifast":
-        client = str(Path(f"/proc/{owner}/exe").resolve())
+    if client == "spotifast" and parent and parent.name.lower() == clients.fast_name():
+        client = str(parent)
     player = Player(client)
     active_hashes = {}
     profile_time, contexts, report = None, {}, {}
-    with socket.socket(socket.AF_UNIX) as server:
-        if path.exists():
-            if runtime_query(store).get("running"):
-                return
-            if not path.is_socket():
-                raise Error("Invalid runtime socket path")
-            path.unlink()
-        server.bind(str(path))
-        os.chmod(path, 0o600)
+    with socket.socket(socket.AF_INET if windows else socket.AF_UNIX) as server:
+        if path.exists() and runtime_query(store).get("running"):
+            return
+        secret = None
+        if windows:
+            secret = secrets.token_hex(32)
+            server.bind(("127.0.0.1", 0))
+        else:
+            if path.exists():
+                if not path.is_socket():
+                    raise Error("Invalid runtime socket path")
+                path.unlink()
+            server.bind(str(path))
+            os.chmod(path, 0o600)
         server.listen(4)
         server.settimeout(0.6)
+        if windows:
+            write(path, encode({"port": server.getsockname()[1], "secret": secret}))
         try:
-            while os.getppid() == owner:
+            while alive():
                 try:
                     conn, _ = server.accept()
                 except socket.timeout:
@@ -86,11 +135,15 @@ def run(store, args):
                 if conn:
                     conn.settimeout(1)
                     try:
-                        request = json.loads(conn.recv(2048))
+                        if windows:
+                            with conn.makefile("rb") as stream:
+                                request = _request(stream.read(2049), secret)
+                        else:
+                            request = _request(conn.recv(2048), None)
                     except (ValueError, OSError):
                         conn.close()
                         continue
-                if os.getppid() != owner:
+                if not alive():
                     if conn:
                         conn.close()
                     break
@@ -135,4 +188,5 @@ def run(store, args):
                         except OSError:
                             pass
         finally:
-            path.unlink(missing_ok=True)
+            if not windows or read_json(path, {}).get("secret") == secret:
+                path.unlink(missing_ok=True)

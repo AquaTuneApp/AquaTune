@@ -2,7 +2,7 @@
 // Minimal UI surface for the native companion. No browser, file or network APIs.
 globalThis.window = globalThis;
 globalThis.parent = globalThis;
-globalThis.navigator = {platform:"Linux x86_64",userAgent:"AquaTune",language:"en-US"};
+globalThis.navigator = {platform:hostPlatform,userAgent:"AquaTune",language:"en-US"};
 globalThis.location = {href:"https://open.spotify.com/",pathname:"/"};
 globalThis.addEventListener = (name,fn) => document.addEventListener(name,fn);
 const events = {}, timers = new Map(), output = [];

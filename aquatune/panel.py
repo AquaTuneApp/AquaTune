@@ -194,12 +194,17 @@ def desktop(store, args):
     try:
         if subprocess.run(
             [args.spotifast_bin, "show"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=4,
             check=False,
         ).returncode:
-            subprocess.Popen([args.spotifast_bin], start_new_session=True)
+            subprocess.Popen(
+                [args.spotifast_bin],
+                start_new_session=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
     except (OSError, subprocess.TimeoutExpired):
         signal.unlink(missing_ok=True)
         raise Error(

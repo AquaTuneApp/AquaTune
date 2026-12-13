@@ -29,6 +29,8 @@ def hints(item):
         return [
             "Unavailable in Spotifast. The Spicy Lyrics service only accepts the Spotify desktop interface. Spotifast lyrics are a separate feature."
         ]
+    if sys.platform == "win32" and (item.get("module") or item.get("web")):
+        return [*item["notes"], "This extension needs a browser. Try it in Spotify Desktop."]
     return item["notes"]
 
 
@@ -52,7 +54,7 @@ def installed(store, title="Installed", runtime=None):
             if item["enabled"]:
                 if spicy(item):
                     actions.append(button("Spotifast lyrics", "native-lyrics", id=key))
-                elif item.get("module") or item.get("web"):
+                elif sys.platform != "win32" and (item.get("module") or item.get("web")):
                     actions.append(button("Open extension", "web", id=key))
                 actions.append(button("Disable", "disable", id=key))
             else:
@@ -264,16 +266,14 @@ def respond(store, args):
     if result.get("restart"):
         # Only an action from the native client can request its own restart.
         pid = os.getppid()
-        exe = Path(f"/proc/{pid}/exe")
-        if sys.platform.startswith("linux") and exe.resolve().name == "spotifast":
+        exe = clients.process_image(pid)
+        if exe and exe.name.lower() == clients.fast_name():
+            command = [sys.executable]
+            if Path(sys.executable).name.lower() != "aquatune.exe":
+                command.append(str(Path(sys.argv[0]).resolve()))
             subprocess.Popen(
-                [
-                    sys.executable,
-                    str(Path(sys.argv[0]).resolve()),
-                    "_restart",
-                    str(pid),
-                    str(exe.resolve()),
-                ],
+                [*command, "_restart", str(pid), str(exe)],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

@@ -17,7 +17,9 @@ def parser():
     p.add_argument("--home", type=Path, default=os.getenv("AQUATUNE_HOME") or config_dir() / "aquatune")
     p.add_argument("--spotify-path", default=os.getenv("AQUATUNE_SPOTIFY_PATH"))
     p.add_argument("--spotifast-config", default=os.getenv("AQUATUNE_SPOTIFAST_CONFIG"))
-    p.add_argument("--spotifast-bin", default=os.getenv("AQUATUNE_SPOTIFAST_BIN", "spotifast"))
+    p.add_argument(
+        "--spotifast-bin", default=os.getenv("AQUATUNE_SPOTIFAST_BIN") or clients.fast_binary()
+    )
     commands = p.add_subparsers(dest="command")
     create = commands.add_parser("create", help="scaffold a new plugin or theme")
     create.add_argument("kind", choices=["extension", "theme"])
@@ -203,15 +205,34 @@ def execute(args):
 
 
 def main():
+    if sys.platform == "win32" and sys.argv[1:2] == ["_integrate"]:
+        from .windows import integrate
+
+        if (
+            sys.argv[2:] not in (["install"], ["remove"])
+            or Path(sys.executable).name.lower() != "aquatune.exe"
+        ):
+            return 1
+        integrate(sys.argv[2] == "install")
+        return 0
     if len(sys.argv) == 4 and sys.argv[1] == "_restart":
         import time
 
         pid, binary = sys.argv[2:]
-        if not pid.isdecimal() or Path(binary).name != "spotifast" or not Path(binary).is_absolute():
+        if (
+            not pid.isdecimal()
+            or Path(binary).name.lower() != clients.fast_name()
+            or not Path(binary).is_absolute()
+        ):
             return 1
         for _ in range(200):
-            if not Path(f"/proc/{pid}/exe").exists():
+            if clients.process_image(int(pid)) != Path(binary):
                 time.sleep(0.8)
+                if sys.platform == "win32":
+                    import subprocess
+
+                    subprocess.Popen([binary], creationflags=subprocess.CREATE_NO_WINDOW)
+                    return 0
                 os.execl(binary, binary)
             time.sleep(0.1)
         return 1

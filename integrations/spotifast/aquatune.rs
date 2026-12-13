@@ -22,12 +22,26 @@ fn id() -> egui::Id {
 }
 
 fn aquatune() -> Command {
+    let name = if cfg!(windows) {
+        "aquatune.exe"
+    } else {
+        "aquatune"
+    };
     let exe = std::env::current_exe()
         .ok()
-        .map(|path| path.with_file_name("aquatune"))
+        .map(|path| path.with_file_name(name))
         .filter(|path| path.is_file())
-        .unwrap_or_else(|| "aquatune".into());
-    Command::new(exe)
+        .unwrap_or_else(|| name.into());
+    let command = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut command = command;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        command
+    }
+    #[cfg(not(windows))]
+    command
 }
 
 fn request(payload: &Value) -> Result<Value, String> {
@@ -129,6 +143,9 @@ pub(super) fn start(ctx: &egui::Context) {
         let root = std::env::var_os("AQUATUNE_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
+                #[cfg(windows)]
+                let config = std::env::var_os("APPDATA").map(std::path::PathBuf::from)?;
+                #[cfg(not(windows))]
                 let config = std::env::var_os("XDG_CONFIG_HOME")
                     .map(std::path::PathBuf::from)
                     .or_else(|| {

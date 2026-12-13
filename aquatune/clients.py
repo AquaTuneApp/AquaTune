@@ -14,9 +14,48 @@ from . import __version__, runtime, themes
 from .core import Error, config_dir, digest, encode, read_json, resource, write
 
 
+def fast_binary():
+    if sys.platform == "win32":
+        binary = Path(sys.executable).with_name("spotifast.exe")
+        if binary.is_file():
+            return str(binary)
+    return "spotifast"
+
+
+def process_image(pid):
+    if sys.platform == "win32":
+        from .windows import image
+
+        return image(pid)
+    try:
+        return Path(f"/proc/{pid}/exe").resolve(strict=True)
+    except OSError:
+        return None
+
+
+def fast_name():
+    return "spotifast.exe" if sys.platform == "win32" else "spotifast"
+
+
 def spotify_root(explicit=None):
     if explicit:
         return Path(explicit).expanduser()
+    if sys.platform == "win32":
+        candidates = [config_dir() / "Spotify"]
+        for parent in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+            if os.environ.get(parent):
+                candidates.append(Path(os.environ[parent]) / "Spotify")
+        binary = shutil.which("Spotify.exe")
+        if binary:
+            candidates.append(Path(binary).resolve().parent)
+        return next(
+            (
+                p
+                for p in candidates
+                if (p / "Apps/xpui.spa").is_file() or (p / "Apps/xpui/index.html").is_file()
+            ),
+            None,
+        )
     candidates = [
         config_dir() / "Spotify",
         Path("/Applications/Spotify.app/Contents/Resources"),
@@ -38,6 +77,8 @@ def fast_config(explicit=None):
     if explicit:
         return Path(explicit).expanduser()
     standard = config_dir() / "spotifast"
+    if sys.platform == "win32":
+        return config_dir() / "paolino" / "spotifast" / "config"
     if sys.platform == "linux" and not standard.exists():
         flatpak = Path.home() / ".var/app/rocks.spotifast.Spotifast/config/spotifast"
         if flatpak.is_dir():
@@ -77,7 +118,15 @@ def replace_files(root, changes):
 
 
 def check_fast_running(path):
-    if path.resolve() != fast_config().resolve() or not Path("/proc").is_dir():
+    if path.resolve() != fast_config().resolve():
+        return
+    if sys.platform == "win32":
+        from .windows import running
+
+        if running(fast_name()):
+            raise Error("Quit Spotifast (including its tray icon) before changing theme selection")
+        return
+    if sys.platform != "linux" or not Path("/proc").is_dir():
         return
     for proc in Path("/proc").glob("[0-9]*/comm"):
         try:
@@ -228,6 +277,11 @@ def pack(data, files):
 def spotify(store, path, action, *, refresh=False):
     if not path:
         raise Error("Spotify Desktop not found. Pass --spotify-path /path/to/spotify")
+    if sys.platform == "win32" and action != "backup":
+        from .windows import running
+
+        if running("Spotify.exe"):
+            raise Error("Quit Spotify (including its tray icon) before changing its interface")
     apps = path if path.name == "Apps" else path / "Apps"
     folder = apps / "xpui"
     unpacked = (folder / "index.html").is_file()
