@@ -40,38 +40,38 @@
     clearInterval(timer);
     timer = null;
     player.classList.remove("playing");
-    play.setAttribute("aria-label", "Запустить демо");
+    play.setAttribute("aria-label", "Play demo");
     play.querySelector("path").setAttribute("d", "M7 4 20 12 7 20Z");
   }
   play.addEventListener("click", () => {
     if (timer !== null) return pause();
     if (Number(range.value) === duration) render(0);
     player.classList.add("playing");
-    play.setAttribute("aria-label", "Приостановить демо");
+    play.setAttribute("aria-label", "Pause demo");
     play.querySelector("path").setAttribute("d", "M6 4h4v16H6zM14 4h4v16h-4z");
     timer = setInterval(() => render(Number(range.value) + 1), 1000);
   });
   range.addEventListener("input", () => {
     render(Number(range.value));
-    el("message").textContent = "Попробуй перемотку";
+    el("message").textContent = "Try rewinding";
   });
   el("rewind").addEventListener("click", () => {
     const before = Number(range.value);
     const after = Math.max(0, before - 10);
     render(after);
-    el("message").textContent = before ? format(before) + " → " + format(after) : "Уже в начале";
+    el("message").textContent = before ? format(before) + " → " + format(after) : "At the start";
   });
   render(Number(range.value));
   el("copy").addEventListener("click", async () => {
     const code = document.querySelector(".editor code");
     try {
       await navigator.clipboard.writeText(code.textContent);
-      el("copy").textContent = "Скопировано";
+      el("copy").textContent = "Copied";
     } catch {
       const selection = getSelection();
       selection.selectAllChildren(code);
-      el("copy").textContent = "Выделено";
+      el("copy").textContent = "Selected";
     }
-    setTimeout(() => { el("copy").textContent = "Скопировать"; }, 1800);
+    setTimeout(() => { el("copy").textContent = "Copy code"; }, 1800);
   });
 })();
