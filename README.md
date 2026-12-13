@@ -2,35 +2,24 @@
 
 # AquaTune
 
-Локальная тестовая версия 0.1.0 для Linux. AquaTune добавляет страницу Marketplace в Spotify Desktop и в сборку [Spotifast](https://spotifast.rocks/) с нативным адаптером. Отдельная установка [Spicetify](https://spicetify.app/) не требуется. В проекте собственная реализация части интерфейсов для расширений.
+Customize Spotify Desktop and Spotifast with one CLI, an in-player Marketplace and a shared plugin API. This is a private development build for Windows x64 and Linux. AquaTune runs independently of Spicetify.
 
-| Возможность | Spotify Desktop | Spotifast 0.18.0 |
+| Feature | Spotify Desktop | Spotifast with the AquaTune adapter |
 | --- | --- | --- |
-| Marketplace | Центральная область рядом с библиотекой | Центральная область под штатной панелью |
-| Установка | Подтверждение и перезагрузка интерфейса | Подтверждение и перезапуск процесса |
-| Расширения | Скрипты и браузерные модули | QuickJS для простых расширений, WebKitGTK для веб-модулей |
-| Темы | Палитра, CSS и собственные CSS-фрагменты | Нативная палитра |
-| Spicy Lyrics | Загрузчик 6.6.10 и кнопка проверены. Получение текста не подтверждено | Сервер не разрешает запросы из Spotifast. Доступна отдельная встроенная панель текстов |
+| Marketplace | Next to Home, in the main view | Next to Home, in the native player |
+| AquaTune v1 plugins | Buttons, events, playback, settings and pages | Buttons, events, playback and settings in QuickJS |
+| Community extensions | A subset of the Spicetify API with React 18 | Commands and events for compatible scripts |
+| Themes | Palette and web CSS | Native palette |
 
-В каталоге нажмите **Download**. Можно подтвердить установку или выбрать **Continue browsing** и позже вернуться в **Installed**. В Spotify временные загрузки и изменения из самого приложения сохраняются в профиле клиента. Команда `aquatune apply spotify` переносит в него снимок профиля CLI. Изменения из Spotify автоматически в Spotifast не переносятся.
+The [compatibility report](docs/compatibility.md) describes which features have been tested. Some extensions require private Spotify APIs, a browser DOM or permission from another service. Spicy Lyrics playback and full compatibility with the community catalog remain unverified.
 
-Расширения выполняют сторонний код. В Spotify он работает в контексте страницы клиента. Проверяйте автора и происхождение файлов. Хеш загрузчика не охватывает код, скачиваемый им позднее. AquaTune не передаёт плагинам сессионные токены через совместимый API. Некоторые расширения зависят от этого, внутренних сервисов, React-компонентов Spotify или конкретной разметки.
+## Windows x64
 
-## Первый плагин для двух плееров
+Run `AquaTune-Setup-0.1.0-x64.exe`, then open a new PowerShell window and run `aquatune status`. The [Windows guide](docs/windows.md) covers installation, portable use and building from source. The preview includes the CLI, embedded Python, QuickJS and a separate Spotifast build. Install Spotify Desktop separately if you use it.
 
-[Общий туториал](docs/plugin-tutorial.md) проведёт от пустой папки до работающей кнопки перемотки. Команда `aquatune tutorial` показывает его без интернета. Шаблон содержит подсказки типов для редактора. Для локальной симуляции нужен QuickJS-NG.
+## Linux
 
-```sh
-aquatune create extension ./rewind-ten
-aquatune check ./rewind-ten
-aquatune test ./rewind-ten --press 1
-```
-
-Для нового кода есть `AquaTune.register` и API v1. Команда `aquatune create extension ./track-time --api spicetify` создаёт пример для классического `window.Spicetify`.
-
-## Сборка
-
-Для AquaTune нужен Python 3.10 или новее. Первая сборка скачивает из npm архивы React и React DOM 18.3.1, сверяет SHA-256 и сохраняет их в `build/vendor`. Требуются только стандартные модули Python. Архив `.pyz` содержит зависимости веб-интерфейса и их лицензии.
+Use Python 3.11 or later and put `~/.local/bin` on PATH. The first build fetches pinned frontend dependencies.
 
 ```sh
 python3 build.py
@@ -38,25 +27,28 @@ python3 build.py
 packaging/install.sh
 ```
 
-Установщик размещает команду в `~/.local/bin`. Откройте Spotify хотя бы один раз. Закройте его перед применением изменений. Проверена установка Linux с правами записи в `Apps` пользователя.
-
-```sh
-aquatune status
-aquatune apply spotify
-```
-
-Для Spotifast нужна сборка с нативным адаптером. Подготовьте инструменты сборки [Spotifast v0.18.0](https://github.com/crmne/spotifast/tree/v0.18.0) и pip. При необходимости установите системные PyGObject, GTK 4, WebKitGTK 6 и playerctl. Последний помогает определить URI трека. Один из способов собрать оба компонента на чистой машине приведён ниже.
+For the native Spotifast integration install the upstream Rust and system build dependencies, then run the following commands. The installer preserves a different existing user executable. The optional web extension host needs PyGObject, GTK 4 and WebKitGTK 6.
 
 ```sh
 git clone --depth 1 --branch v0.18.0 https://github.com/crmne/spotifast.git ../spotifast-0.18.0
 packaging/install.sh --spotifast ../spotifast-0.18.0
 ```
 
-Скрипт проверяет ревизию, собирает в отдельном каталоге и оставляет отличающийся существующий `~/.local/bin/spotifast` нетронутым. В этом случае подготовленная программа будет в `dist/spotifast`. Для движка локальных расширений используется `quickjs-ng==0.18.0.2`. Запустите Spotifast, затем полностью закройте его и выполните `aquatune apply spotifast` для первой установки палитры. Войдите в аккаунт самостоятельно. Без системной связки ключей после перезапуска может потребоваться повторный вход.
+## First launch
 
-## Управление
+Open Spotify Desktop once and quit it fully before applying changes. Use a writable installation. Start the bundled Spotifast build to use its Marketplace. After its first launch, close it and run `aquatune apply spotifast` to set the shared palette.
 
 ```sh
+aquatune status
+aquatune apply spotify
+```
+
+Reopen the player and choose **Marketplace** next to **Home**. Download a package, review its source and choose to apply it or keep browsing. Enabled scripts can access their host environment. Review third-party code before enabling it.
+
+## CLI
+
+```sh
+aquatune --help
 aquatune market search "seek song"
 aquatune market show Tetrax-10/Spicetify-Extensions
 aquatune install Tetrax-10/Spicetify-Extensions --name "Seek Song"
@@ -66,20 +58,21 @@ aquatune theme lagoon
 aquatune apply spotify
 ```
 
-Для импорта локальных файлов подходит `aquatune import ~/.config/spicetify`. Импорт не включает JavaScript автоматически. `aquatune open` просит Spotifast показать встроенную страницу. `aquatune web ID` открывает отдельный модуль WebKit. `aquatune run` запускает экспериментальную браузерную панель для разработки отдельно от штатной навигации.
+`aquatune import` reads a local Spicetify profile and leaves imported scripts disabled. `aquatune open` opens Marketplace in the adapted Spotifast client. `aquatune run` starts an optional local browser panel for development.
 
-Данные и исходные резервные копии находятся в `~/.config/aquatune` или в `$XDG_CONFIG_HOME/aquatune`. `aquatune restore spotify` восстанавливает исходный интерфейс из сохранённого архива. `aquatune restore spotifast` восстанавливает палитру и выбранную тему. Нативная страница входит в исполняемый файл Spotifast. После обновления Spotify используйте `aquatune backup spotify --refresh` только для проверенной чистой копии клиента.
+AquaTune stores profiles and original files in `%APPDATA%\aquatune` on Windows and `$XDG_CONFIG_HOME/aquatune` or `~/.config/aquatune` on Linux. Use `aquatune restore spotify` to restore Spotify's original UI or `aquatune restore spotifast` to restore its palette. The native page is compiled into the adapted player. After a Spotify update, run `aquatune backup spotify --refresh` only after verifying the new client is clean.
 
-## Сайт
+## Write one plugin for both players
 
-Публичные файлы находятся в [site](site/). Откройте `site/index.html` для локального просмотра. Демоплеер работает без звука, учётной записи и подключения к музыке пользователя.
+```sh
+aquatune tutorial
+aquatune create extension ./rewind-ten
+aquatune check ./rewind-ten
+aquatune test ./rewind-ten --press 1
+```
 
-## Документы и лицензия
+See the [tutorial](docs/plugin-tutorial.md), [API and theme guide](docs/development.md), [independent implementation record](docs/clean-room.md) and [roadmap](docs/roadmap.md). The [website](site/) includes an interactive demo that runs without an account or audio.
 
-- [Проверка совместимости и ограничения](docs/compatibility.md)
-- [Первый плагин для двух плееров](docs/plugin-tutorial.md)
-- [Разработка расширений и тем](docs/development.md)
-- [Метод независимой реализации и источники](docs/clean-room.md)
-- [План следующих клиентов](docs/roadmap.md)
+## License
 
-Код AquaTune распространяется по [GNU GPL версии 3](LICENSE), `GPL-3.0-only`. Логотип выбран владельцем проекта. Внешние пакеты, Spotify и Spotifast сохраняют свои лицензии. Исходники Spotify, реализация Spicetify, сторонние расширения и пользовательские профили в исходный архив AquaTune не входят.
+AquaTune is licensed under the [GNU GPL version 3 only](LICENSE). The owner supplied the project icon. Third-party components retain their licenses. This source tree excludes Spotify assets, Spicetify implementation code, third-party extensions and user profiles.
