@@ -31,8 +31,8 @@ nav { gap:36px; color:#c4cee0; font-size:.91rem; font-weight:550 }
 .hero { position:relative; overflow:hidden; background:radial-gradient(ellipse 44% 62% at 76% 45%,#103572a6 0%,transparent 97%) }
 .ocean { position:absolute; inset:0; pointer-events:none }
 .ocean svg { width:100%; height:100%; opacity:.76; stroke-width:1.1; mask-image:linear-gradient(to right,#0006 0%,#0001 41%,#000 55%) }
-.intro { position:relative; display:grid; grid-template-columns:1.12fr .88fr; align-items:center; gap:2%; min-height:650px; padding:72px 0 88px }
-.copy { padding-bottom:6px }
+.intro { position:relative; display:grid; grid-template-columns:1.12fr .88fr; align-items:center; gap:2%; min-height:650px; padding:54px 0 68px }
+.copy { min-width:0; padding-bottom:6px }
 .status,.eyebrow,.caption { font:600 .73rem/1.5 var(--mono); text-transform:uppercase; letter-spacing:.115em; color:var(--cyan) }
 .status { display:inline-flex; align-items:center; gap:11px; padding:6px 13px; border:1px solid #27cdd836; background:#23bbc50b; border-radius:40px }
 .status span { width:6px; height:6px; background:#60e6f6; border-radius:50%; box-shadow:0 0 10px #20edff }
@@ -40,10 +40,32 @@ nav { gap:36px; color:#c4cee0; font-size:.91rem; font-weight:550 }
 h1 { font-size:clamp(3.3rem,6.35vw,5.65rem); letter-spacing:-.047em; line-height:1.04; margin:24px 0 }
 h1 em { font-style:normal; color:var(--cyan); background:linear-gradient(98deg,#64effa 0%,#28c1ff 54%,#638bff); background-clip:text; -webkit-text-fill-color:transparent }
 .lead { font-size:clamp(1.05rem,1.42vw,1.23rem); line-height:1.55; max-width:480px; color:#b9c6db }
-.links { gap:28px; margin-top:34px; font-weight:650; font-size:.96rem }
+.links { gap:28px; margin-top:26px; font-weight:650; font-size:.96rem }
 .links .primary { padding:14px 21px; gap:16px; background:#5ee4ff; border-radius:28px; color:#041728 }
 .primary:hover { transform:translateY(-2px); background:#b4f5ff }
-.small { font-size:.8rem; color:#8496b5; margin-top:20px }
+.small { font-size:.81rem; color:var(--muted); margin-top:11px }
+.small strong { color:#dbeaff; font-weight:600 }
+.small a { color:#7fddf9; white-space:nowrap }
+.small a:hover { text-decoration:underline }
+.install { max-width:570px; margin-top:25px; scroll-margin-top:24px; text-align:left; border:1px solid #33547a;
+  border-radius:16px; background:#081225ed; box-shadow:0 12px 32px #0002; overflow:hidden }
+.install [role="tablist"] { display:grid; grid-template-columns:1fr 1fr; border-bottom:1px solid var(--line); background:#0e1c35 }
+.install [role="tab"] { display:flex; align-items:center; justify-content:center; gap:9px; height:43px; font-weight:600;
+  font-size:.89rem; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px }
+.install [role="tab"]:hover { color:var(--ink) }
+.install [aria-selected="true"] { color:var(--cyan); border-color:currentColor; background:linear-gradient(0deg,#36cbff12,transparent) }
+.install :focus-visible { outline-offset:-3px }
+.command { position:relative; display:flex; gap:12px; align-items:center; padding:16px 15px 16px 18px }
+.command [role="tabpanel"]:not([hidden]) { flex:1; min-width:0; display:flex; gap:12px; align-items:baseline }
+.command [aria-hidden="true"]:is(span) { font:600 .83rem var(--mono); width:2ch; color:var(--cyan); text-align:center; user-select:none }
+.command code { font:500 .86rem/1.6 var(--mono); color:#e1edff; overflow-wrap:anywhere; user-select:all }
+#copy-command { display:grid; place-items:center; width:40px; height:40px; border:1px solid #a6c9fa24; background:#a6c9fa12;
+  color:#c6dbf9; border-radius:10px; flex:none }
+#copy-command:hover,#copy-command.copied { color:var(--cyan); background:#23bbc522 }
+#copy-command .check,#copy-command.copied svg:first-child { display:none }
+#copy-command.copied .check { display:block }
+#copy-status:not(:empty) { position:absolute; top:3px; right:8px; padding:2px 6px; background:#0b1e35;
+  font-size:.72rem; font-weight:600; color:var(--cyan); border-radius:6px; pointer-events:none }
 .player { position:relative; width:min(100%,456px); margin:auto; padding-top:242px; isolation:isolate }
 .record {
   position:absolute; z-index:-1; width:87%; aspect-ratio:1; left:6.5%; top:0;
@@ -132,6 +154,7 @@ footer .brand { font-size:1.14rem; color:var(--ink); margin-right:auto }
   h1 { font-size:clamp(2.65rem,10.8vw,5rem) }
   .lead { max-width:510px; margin:auto }
   .copy { text-align:center }
+  .install { margin-inline:auto }
   .links { justify-content:center }
   .player { padding-top:min(46vw,235px) }
   .ocean { top:48% }
@@ -149,7 +172,11 @@ footer .brand { font-size:1.14rem; color:var(--ink); margin-right:auto }
   .brand img { width:31px }
   nav a:not(.github),footer span { display:none }
   .github { font-size:.84rem; padding:7px 12px }
-  .small { max-width:290px; margin:18px auto 0 }
+  .small { max-width:330px; margin:12px auto 0 }
+  .command { padding:15px 11px; gap:9px }
+  .command [role="tabpanel"]:not([hidden]) { gap:7px }
+  .command code { font-size:.78rem }
+  .command [aria-hidden="true"]:is(span) { font-size:.75rem }
   .lead { font-size:1.01rem }
   .links { gap:17px; font-size:.88rem }
   .links .primary { padding:13px 18px; gap:10px }

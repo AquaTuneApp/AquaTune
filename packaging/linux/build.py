@@ -34,6 +34,8 @@ def main():
     with ZipFile(payload, "w", ZIP_DEFLATED) as out:
         for name in ("spotifast", "spotifast.svg", "LICENSE.spotifast"):
             out.write(DIST / name, name)
+        for name in ("linux.txt", "Inter-LICENSE.txt", "NotoEmoji-LICENSE.txt", "Lucide-LICENSE.txt"):
+            out.write(DIST / "spotifast-notices" / name, "spotifast-notices/" + name)
         out.write(ROOT / "LICENSE", "LICENSE")
         out.write(DIST / f"aquatune-{VERSION}.pyz", "aquatune")
         with ZipFile(wheel) as packages:

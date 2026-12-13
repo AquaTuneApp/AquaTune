@@ -16,6 +16,7 @@
   <header class="shell">
     <a class="brand" href="#top"><img width="36" height="36" alt="" src="aquatune.svg">AquaTune</a>
     <nav aria-label="Main navigation">
+      <a href="#install">Install</a>
       <a href="#players">Features</a>
       <a href="#develop">Developers</a>
       <a class="github" href="https://github.com/AquaTuneApp/AquaTune">GitHub
@@ -33,14 +34,41 @@
       </svg></div>
       <div class="shell intro">
         <div class="copy">
-          <p class="status"><span></span>In development <b>·</b> Windows &amp; Linux</p>
+          <p class="status"><span></span>Preview 0.1.0 <b>·</b> Windows &amp; Linux</p>
           <h1>One plugin.<br><em>Two players.</em></h1>
           <p class="lead">Customize Spotify and Spotifast with AquaTune. Browse themes and extensions in Marketplace or build your own with JavaScript.</p>
+          <section class="install" id="install" aria-label="Install AquaTune">
+            <div role="tablist" aria-label="Operating system">
+              <button id="windows-tab" type="button" role="tab" aria-selected="true" aria-controls="windows-command">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" stroke="none" d="M0 2.2 6.7 1.3V7.5H0zm7.8-1L16 0v7.5H7.8zM0 8.5h6.7v6.2L0 13.8zm7.8 0H16V16l-8.2-1.2z"/></svg>
+                Windows
+              </button>
+              <button id="linux-tab" type="button" role="tab" aria-selected="false" aria-controls="linux-command" tabindex="-1">
+                <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="3"/><path d="m5 7 3 3-3 3m6 0h4"/></svg>
+                Linux
+              </button>
+            </div>
+            <div class="command">
+              <div id="windows-command" role="tabpanel" aria-labelledby="windows-tab" tabindex="0">
+                <span aria-hidden="true">PS</span>
+                <code>iwr -useb https://raw.githubusercontent.com/<wbr>AquaTuneApp/AquaTune/main/install.ps1 | iex</code>
+              </div>
+              <div id="linux-command" role="tabpanel" aria-labelledby="linux-tab" tabindex="0" hidden>
+                <span aria-hidden="true">$</span>
+                <code>curl -fsSL https://raw.githubusercontent.com/<wbr>AquaTuneApp/AquaTune/main/install.sh | sh</code>
+              </div>
+              <button type="button" id="copy-command" aria-label="Copy install command" title="Copy command">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M15 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h.5"/></svg>
+                <svg class="check" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>
+              </button>
+              <span id="copy-status" role="status"></span>
+            </div>
+          </section>
+          <p class="small">Quit Spotify, then run in <strong id="terminal">PowerShell</strong>. <a id="review-script" href="https://github.com/AquaTuneApp/AquaTune/blob/main/install.ps1">Review script</a> · <a href="https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.1.0-preview.1">Downloads</a></p>
           <div class="links">
             <a class="primary" href="#develop">Build a plugin <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12m-6-6 6 6-6 6"/></svg></a>
             <a href="#players">Explore features</a>
           </div>
-          <p class="small">Private preview. The app and CLI are not yet available for download.</p>
         </div>
         <div class="player" aria-label="Rewind demo">
           <div class="record" aria-hidden="true"><div><img src="aquatune.svg" width="90" height="90" alt=""></div></div>
@@ -87,7 +115,8 @@
           </ul>
         </article>
       </div>
-      <details><summary>Which platforms can I use?</summary><p>AquaTune targets Windows and Linux. The Linux preview has been tested with Spotify Desktop and a custom Spotifast build. The Windows installer and CLI are in development.</p></details>
+      <details><summary>Which platforms can I use?</summary><p>The preview includes the CLI, QuickJS and Spotifast with Marketplace built in. It connects to an existing writable Spotify Desktop installation. On Linux x86-64, use Python 3.10 or newer, glibc 2.39 or newer, ALSA and PipeWire. The unsigned Windows x64 installer has been tested under Wine. Playback on Windows still needs verification.</p></details>
+      <details><summary>How do I finish setup?</summary><p>Open the included Spotifast build or restart Spotify Desktop and choose Marketplace beside Home. If Spotify was running or missing during installation, launch it once, quit it and run <code>aquatune setup</code>. Use <code>aquatune status</code> to check which players were found.</p></details>
       <details>
         <summary>Does every Spicetify extension work?</summary>
         <p>Compatibility is partial. You can run supported plugins without installing Spicetify. Some extensions depend on private Spotify services, specific browser elements or account authorization. Full Spicy Lyrics support is still unverified. Spotifast also has its own lyrics panel.</p>

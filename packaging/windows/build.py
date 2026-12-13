@@ -54,6 +54,10 @@ def assemble(folder):
     )
     for name in ("spotifast.exe", "LICENSE.spotifast"):
         shutil.copyfile(DIST / name, folder / name)
+    licenses = folder / "spotifast-notices"
+    licenses.mkdir()
+    for name in ("windows.txt", "Inter-LICENSE.txt", "NotoEmoji-LICENSE.txt", "Lucide-LICENSE.txt"):
+        shutil.copyfile(DIST / licenses.name / name, licenses / name)
     shutil.copyfile(DIST / f"aquatune-{VERSION}.pyz", folder / "aquatune.pyz")
     shutil.copyfile(ROOT / "LICENSE", folder / "LICENSE")
     shutil.copyfile(ROOT / "docs/windows.md", folder / "Windows.txt")

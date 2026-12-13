@@ -53,7 +53,7 @@ contracts, the local implementation and the MIT Spotifast interfaces.
 The Spicetify CLI and Marketplace implementation source was not used as a
 reference or copied into the product. A prebuilt CLI was tested in a
 temporary client tree while evaluating dependencies. That tree was removed.
-The final installer and runtime neither fetch nor run Spicetify.
+AquaTune installers and runtime operate independently of Spicetify.
 
 The native adapter is intentionally separate. Its integration points were
 selected from the MIT-licensed [Spotifast v0.18.0](https://github.com/crmne/spotifast/tree/v0.18.0)
@@ -77,6 +77,6 @@ for its upstream terms and known constraints.
 
 React and React DOM are independent web dependencies under MIT. The build
 verifies pinned npm archives and packages their license notices. The icon
-was supplied by the project owner. Before a public release, check the rights
-to the artwork, bundled assets, and the separate native client. No trademark
+was supplied by the project owner. See the [source guide](sources.md) for
+third-party materials and their licenses. No trademark
 endorsement or legal certification is implied.

@@ -1,12 +1,20 @@
 # AquaTune for Windows x64
 
-This local preview targets 64-bit Windows 10 and 11. It includes the AquaTune CLI, an embedded Python runtime, QuickJS and Spotifast 0.18.0 with an in-player Marketplace. Spotify Desktop is a separate download. No global Python installation, administrator session or Spicetify installation is required.
+This preview targets 64-bit Windows 10 and 11. It includes the AquaTune CLI, an embedded Python runtime, QuickJS and Spotifast 0.18.0 with an in-player Marketplace. Spotify Desktop is a separate download. No global Python installation, administrator session or Spicetify installation is required.
 
 ## Install
 
-Quit Spotify and any previously installed AquaTune Spotifast build. Double-click `AquaTune-Setup-0.1.0-x64.exe`. The installer stores the original Spotify interface and applies AquaTune with Marketplace to a detected, closed installation. This private build is unsigned. Run only a package you trust.
+You can [review the download script](../install.ps1) and run it in Windows PowerShell 5.1 or PowerShell 7.
 
-For PowerShell, extract `AquaTune-Setup-0.1.0-x64.zip` and keep both files together. From the extracted directory run the following command.
+```powershell
+iwr -useb https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.ps1 | iex
+```
+
+The command downloads the preview EXE and verifies its SHA-256 before starting installation. For a manual or offline install, use the [release files](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.1.0-preview.1).
+
+Quit Spotify and any previously installed AquaTune Spotifast build. Double-click `AquaTune-Setup-0.1.0-x64.exe`. The installer stores the original Spotify interface and applies AquaTune with Marketplace to a detected, closed installation. This preview build is unsigned. Run only a package you trust.
+
+For offline PowerShell use, extract `AquaTune-Setup-0.1.0-x64.zip` and keep both files together. From the extracted directory run the following command.
 
 ```powershell
 .\Install-AquaTune.ps1

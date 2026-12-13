@@ -2,7 +2,7 @@
 
 # AquaTune
 
-Customize Spotify Desktop and Spotifast with one CLI, an in-player Marketplace and a shared plugin API. This is a private development build for Windows x64 and Linux. AquaTune runs independently of Spicetify.
+Customize Spotify Desktop and Spotifast with one CLI, an in-player Marketplace and a shared plugin API. This is a preview release for Windows x64 and Linux. AquaTune runs independently of Spicetify.
 
 | Feature | Spotify Desktop | Spotifast with the AquaTune adapter |
 | --- | --- | --- |
@@ -15,15 +15,31 @@ The [compatibility report](docs/compatibility.md) describes which features have 
 
 ## Install the preview
 
+[Website](https://aquatuneapp.github.io/#install) · [Preview downloads and checksums](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.1.0-preview.1)
+
+Review the [PowerShell script](install.ps1) or [shell script](install.sh) before running a command. Each downloads the matching preview and verifies its SHA-256 digest. You can also use the installers directly.
+
 Marketplace ships inside AquaTune on both platforms. Quit Spotify Desktop before installing if you want automatic activation. Your original UI is saved before the first change. A running Spotify session stays open and you can finish activation later with `aquatune setup`.
 
 ### Windows x64
 
-Double-click `AquaTune-Setup-0.1.0-x64.exe` or extract the setup ZIP and run `.\Install-AquaTune.ps1` in PowerShell. The [Windows guide](docs/windows.md) covers the installer, portable package and cross-build. Python and QuickJS are bundled.
+Run in PowerShell 5.1 or newer.
+
+```powershell
+iwr -useb https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.ps1 | iex
+```
+
+For offline setup, double-click `AquaTune-Setup-0.1.0-x64.exe` or extract the setup ZIP and run `.\Install-AquaTune.ps1` in PowerShell. The [Windows guide](docs/windows.md) covers the installer, portable package and cross-build. Python and QuickJS are bundled.
 
 ### Linux x86-64
 
-Run `sh install-aquatune.sh` in the directory containing the generated offline installer. Use `sh install-aquatune.sh --check` to verify the payload first. This preview needs Python 3.10+, glibc 2.39+, ALSA and PipeWire libraries. It installs QuickJS and the adapted player under `~/.local/share/aquatune/desktop`. Existing Spotifast executables stay in place. Open **Spotifast (AquaTune)** from your desktop menu. Put `~/.local/bin` on PATH to use the CLI.
+Run in a terminal.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.sh | sh
+```
+
+For offline setup, run `sh install-aquatune.sh` in the directory containing the generated offline installer. Use `sh install-aquatune.sh --check` to verify the payload first. This preview needs Python 3.10+, glibc 2.39+, ALSA and PipeWire libraries. It installs QuickJS and the adapted player under `~/.local/share/aquatune/desktop`. Existing Spotifast executables stay in place. Open **Spotifast (AquaTune)** from your desktop menu. Put `~/.local/bin` on PATH to use the CLI.
 
 ### Build from source on Linux
 
@@ -32,12 +48,12 @@ The first build fetches pinned frontend dependencies. For the full native build,
 ```sh
 git clone --depth 1 --branch v0.18.0 https://github.com/crmne/spotifast.git ../spotifast-0.18.0
 python3 build.py
-integrations/spotifast/build.sh ../spotifast-0.18.0
+integrations/spotifast/build.sh ../spotifast-0.18.0 linux
 python3 packaging/linux/build.py
 sh dist/install-aquatune.sh
 ```
 
-The optional web extension host needs PyGObject, GTK 4 and WebKitGTK 6.
+The preview omits the optional MilkDrop and Soloist visualizers on both platforms. The optional web extension host needs PyGObject, GTK 4 and WebKitGTK 6.
 
 ## First launch
 
@@ -80,4 +96,4 @@ See the [tutorial](docs/plugin-tutorial.md), [API and theme guide](docs/developm
 
 ## License
 
-AquaTune is licensed under the [GNU GPL version 3 only](LICENSE). The owner supplied the project icon. Third-party components retain their licenses. This source tree excludes Spotify assets, Spicetify implementation code, third-party extensions and user profiles.
+AquaTune is licensed under the [GNU GPL version 3 only](LICENSE). The owner supplied the project icon. Third-party components retain their licenses. See the [source and attribution guide](docs/sources.md). This source tree excludes Spotify assets, Spicetify implementation code, third-party extensions and user profiles.
