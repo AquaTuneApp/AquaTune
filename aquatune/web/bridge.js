@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Small, host-neutral surface for classic Spicetify extensions.
+window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "AquaTune"}) {
+  let state = {};
+  const listeners = Object.create(null);
+  const element = (tag, text) => {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    return node;
+  };
+  const notices = element("div");
+  notices.className = "sf-notices";
+  notices.setAttribute("role", "status");
+  root.append(notices);
+  function showNotification(text, error = false, duration = 3500) {
+    const line = element("div", String(text));
+    if (error) line.style.color = "#ff8787";
+    notices.append(line);
+    setTimeout(() => line.remove(), Math.max(500, Math.min(30000, duration)));
+  }
+  function emit(type, data) {
+    const event = new Event(type);
+    event.data = data;
+    Player.dispatchEvent(event);
+  }
+  const seek = ms => send("seek-to", Math.max(0, Math.round(ms / 1000)));
+  const repeat = ["off", "context", "track"];
+  const Player = {
+    eventListeners: listeners,
+    addEventListener(type, fn) {
+      const list = listeners[type] ||= [];
+      if (!list.includes(fn)) list.push(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners[type] = (listeners[type] || []).filter(cb => cb !== fn);
+    },
+    dispatchEvent(event) {
+      for (const fn of [...listeners[event.type] || []]) {
+        try { fn.call(Player, event); } catch (e) { showNotification(e.message, true); }
+      }
+    },
+    isPlaying: () => !!state.playing,
+    getProgress: () => state.position || 0,
+    getDuration: () => state.duration || 0,
+    getProgressPercent: () => state.duration ? state.position / state.duration : 0,
+    getVolume: () => state.volume || 0,
+    getMute: () => state.volume === 0,
+    getShuffle: () => !!state.shuffle,
+    getRepeat: () => Math.max(0, repeat.indexOf(state.repeat)),
+    getHeart: () => !!state.saved,
+    getNext: () => undefined,
+    formatTime(ms) {
+      const s = Math.floor(Math.max(0, ms) / 1000);
+      return String(Math.floor(s / 60)).padStart(2,"0") + ":" + String(s % 60).padStart(2, "0");
+    },
+    play: () => send("play"),
+    pause: () => send("pause"),
+    togglePlay: () => send("play-pause"),
+    next: () => send("next"),
+    back: () => send("previous"),
+    previous: () => send("previous"),
+    playUri: async uri => send("play-uri", String(uri)),
+    seek: n => seek(n >= 0 && n <= 1 ? n * state.duration : n),
+    skipBack: (n = 15000) => seek(Player.getProgress() - n),
+    skipForward: (n = 15000) => seek(Player.getProgress() + n),
+    setVolume: n => send("volume", Math.max(0, Math.min(100, Math.round(n * 100)))),
+    increaseVolume: () => send("volume-up"),
+    decreaseVolume: () => send("volume-down"),
+    toggleMute: () => send("mute"),
+    setMute: muted => { if (!!muted !== Player.getMute()) send("mute"); },
+    toggleHeart: () => send("like"),
+    setHeart: liked => { if (!!liked !== Player.getHeart()) send("like"); },
+    toggleRepeat: () => send("repeat"),
+    setRepeat: n => send("repeat", repeat[n] || "off"),
+    toggleShuffle: () => send("shuffle"),
+    setShuffle: on => send("shuffle", on ? "on" : "off")
+  };
+  function update(next) {
+    const old = state;
+    state = next;
+    const {title, artist, album, duration, position, art, uri, playing, saved} = state;
+    const metadata = {title, artist_name: artist, album_title: album, image_url: art,
+      duration: String(duration || 0), "collection.in_collection": String(!!saved)};
+    const item = title ? {name: title, uri: uri || "", duration: {milliseconds: duration},
+      artists: [{name: artist}], album: {name: album}, metadata, isLocal: false} : null;
+    Player.data = item ? {item, is_playing: !!playing, is_paused: !playing, position_as_of_timestamp: position,
+      isPlaying: !!playing, isPaused: !playing, positionAsOfTimestamp: position,
+      duration, timestamp: Date.now(), track: item,
+      options: {shuffling_context: !!state.shuffle, repeating_track: state.repeat === "track",
+        repeating_context: state.repeat === "context"}} : null;
+    Player.origin = Player.data;
+    if (["title", "artist", "album", "uri"].some(k => state[k] !== old[k])) emit("songchange", Player.data);
+    if (playing !== old.playing) emit("onplaypause", Player.data);
+    if (position !== old.position) emit("onprogress", position);
+    if (state.volume !== old.volume) emit("onvolumechange", state.volume);
+  }
+
+  class Item {
+    constructor(name, active, click, icon) {
+      this.element = element("button");
+      this.element.className = "sf-action";
+      this.name = name;
+      this.icon = icon;
+      this.isEnabled = active;
+      this.onClick = click;
+      this.element.onclick = e => this.onClick?.(this, e);
+    }
+    set name(value) { this.element.textContent = value; this.element.title = value; }
+    get name() { return this.element.textContent; }
+    set label(v) { this.name = v; }
+    get label() { return this.name; }
+    set active(v) { this.isEnabled = v; }
+    get active() { return this.isEnabled; }
+    set tooltip(v) { this.name = v; }
+    get tooltip() { return this.name; }
+    set isEnabled(v) { this.element.setAttribute("aria-pressed", !!v); }
+    get isEnabled() { return this.element.getAttribute("aria-pressed") === "true"; }
+    set isActive(v) { this.isEnabled = v; }
+    get isActive() { return this.isEnabled; }
+    set disabled(v) { this.element.disabled = !!v; }
+    get disabled() { return this.element.disabled; }
+    setState(v) { this.isEnabled = v; }
+    setName(v) { this.name = v; }
+    setIcon(value) { this.icon = value; }
+    register() { root.append(this.element); return this; }
+    deregister() { this.element.remove(); }
+  }
+  class SubMenu {
+    constructor(name, items = []) {
+      this.element = element("details");
+      this.title = element("summary", name);
+      this.element.append(this.title);
+      this.items = new Set();
+      for (const entry of items) this.addItem(entry);
+    }
+    setName(name) { this.title.textContent = name; }
+    addItem(item) { this.items.add(item); this.element.append(item.element); }
+    removeItem(item) { this.items.delete(item); item.deregister(); }
+    register() { root.append(this.element); return this; }
+    deregister() { this.element.remove(); }
+  }
+// Tooltip instances on DOM controls can be updated by an extension after mounting.
+  function Tippy(reference, props = {}) {
+    if (typeof reference === "string") return Array.from(document.querySelectorAll(reference), el => Tippy(el, props));
+    if (!reference?.addEventListener) return Array.from(reference || [], el => Tippy(el, props));
+    reference._tippy?.destroy?.();
+    const tip = element("div");
+    tip.className = "at-tooltip";
+    tip.setAttribute("role","tooltip");
+    const state = {isEnabled:true, isVisible:false, isDestroyed:false};
+    const instance = {
+      reference, props:{...props}, popper:tip, state,
+      setContent(content) {
+        this.props.content = content;
+        if (content instanceof Node) tip.replaceChildren(content);
+        else tip.textContent = String(content ?? "");
+      },
+      setProps(next) {
+        Object.assign(this.props, next);
+        if ("content" in next) this.setContent(next.content);
+      },
+      show() {
+        if (!state.isEnabled || state.isDestroyed || !reference.getBoundingClientRect) return;
+        if (instance.props.onShow?.(instance) === false) return;
+        const rect = reference.getBoundingClientRect();
+        document.body.append(tip);
+        Object.assign(tip.style,{position:"fixed",zIndex:"2147483000",pointerEvents:"none",
+          background:"#28292c",color:"#fff",padding:"5px 9px",borderRadius:"5px",font:"13px system-ui",
+          top:(rect.top > 50 ? rect.top-tip.offsetHeight-6 : rect.bottom+6)+"px",
+          left:Math.max(4,Math.min(innerWidth-tip.offsetWidth-4,rect.left+(rect.width-tip.offsetWidth)/2))+"px"});
+        state.isVisible = true;
+        instance.props.onShown?.(instance);
+      },
+      hide() {
+        if (state.isVisible) instance.props.onHide?.(instance);
+        tip.remove();
+        state.isVisible = false;
+      },
+      enable() { state.isEnabled = true; },
+      disable() { state.isEnabled = false; instance.hide(); },
+      destroy() {
+        instance.hide();
+        for (const [evt, callback] of events) reference.removeEventListener?.(evt,callback);
+        state.isDestroyed = true;
+        delete reference._tippy;
+      }
+    };
+    const events = [["mouseenter", instance.show],["focus", instance.show],
+      ["mouseleave", instance.hide], ["blur", instance.hide], ["click",instance.hide]];
+    if (props.trigger !== "manual") for (const [evt, callback] of events) reference.addEventListener(evt,callback);
+    reference._tippy = instance;
+    instance.setContent(typeof props.content === "function" ? props.content(reference) : props.content);
+    return instance;
+  }
+  Tippy.defaultProps = {placement:"top", delay:0};
+  class Button extends Item {
+    constructor(name, icon, click, disabled = false, active = false, register = true) {
+      super(name, active, click, icon);
+      this.disabled = disabled;
+      this.tippy = Tippy(this.element, {content:name});
+      if (register) this.register();
+    }
+  }
+  class TopButton extends Button {
+    constructor(name, icon, click, disabled = false) {
+      super(name, icon, click, disabled);
+    }
+  }
+
+  const bindings = new Map();
+  const normalize = key => {
+    const s = typeof key === "string" ? key : [
+      key.ctrl && "ctrl", key.alt && "alt", key.shift && "shift", key.meta && "meta", key.key
+    ].filter(Boolean).join("+");
+    return s.toLowerCase().replace(/\bmod\b/g, "ctrl").split("+").sort().join("+");
+  };
+  class Mousetrap {
+    bind(keys, fn) {
+      for (const key of [keys].flat()) bindings.set(normalize(key), fn);
+      if (window.parent !== window) window.parent.postMessage({type:"bindings", keys:[...bindings.keys()]},"*");
+      return this;
+    }
+    unbind(keys) { for (const key of [keys].flat()) bindings.delete(normalize(key)); }
+    reset() { bindings.clear(); }
+    static get bindings() { return new Map(bindings); }
+    static bind(...args) { return keyboard.bind(...args); }
+    static unbind(...args) { return keyboard.unbind(...args); }
+  }
+  const keyboard = new Mousetrap();
+  function onKey(event) {
+    if (event.target?.closest?.("input, textarea, [contenteditable=true]")) return;
+    const keys = [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift",
+      event.metaKey && "meta", event.key === " " ? "space" : event.key.replace(/^Arrow/, "")].filter(Boolean);
+    const combo = normalize(keys.join("+"));
+    if (bindings.get(combo)?.(event, combo) === false) event.preventDefault();
+  }
+  document.addEventListener("keydown", onKey);
+
+  const modal = element("dialog");
+  modal.className = "sf-dialog";
+  root.append(modal);
+  const PopupModal = {
+    display({title, content}) {
+      const close = element("button", "Close");
+      close.onclick = () => modal.close();
+      modal.replaceChildren(element("h3", title));
+      if (typeof content === "string") {
+        const body = element("div");
+        body.innerHTML = content;
+        modal.append(body);
+      } else if (content instanceof Node) modal.append(content);
+      modal.append(close);
+      if (!modal.open) modal.showModal();
+    },
+    hide: () => modal.close()
+  };
+  function parseURI(value) {
+    const match = String(value).match(/^(?:spotify:|https:\/\/open\.spotify\.com\/)(\w+)[:/]([a-zA-Z0-9]+)/);
+    if (!match) return null;
+    const [, type, id] = match;
+    return {type, id, toURI: () => "spotify:" + type + ":" + id,
+      toURL: () => "https://open.spotify.com/" + type + "/" + id,
+      toString() { return this.toURI(); }};
+  }
+  const URI = {fromString: parseURI, from: parseURI, Type: {}};
+  for (const kind of ["Track", "Album", "Artist", "Playlist", "Show", "Episode"]) {
+    URI.Type[kind.toUpperCase()] = kind.toLowerCase();
+    URI["is" + kind] = u => parseURI(u)?.type === kind.toLowerCase();
+  }
+  const context = new Set();
+  let selected = [];
+  class ContextItem extends Item {
+    constructor(name, click, shouldAdd = () => true, icon, disabled = false) {
+      super(name, false, () => click(selected, undefined, undefined), icon);
+      this.disabled = disabled;
+      this.shouldAdd = shouldAdd;
+    }
+    register() { context.add(this); renderContext(); return this; }
+    deregister() { context.delete(this); this.element.remove(); }
+  }
+  class ContextGroup extends SubMenu {
+    constructor(name, items, shouldAdd = () => true) {
+      super(name, items);
+      this.shouldAdd = shouldAdd;
+    }
+    register() { context.add(this); renderContext(); return this; }
+    deregister() { context.delete(this); this.element.remove(); }
+  }
+  function renderContext(uris = state.uri ? [state.uri] : [], target = root) {
+    selected = uris;
+    for (const item of context) {
+      item.element.remove();
+      try {
+        if (uris.length && item.shouldAdd?.(uris, undefined, undefined) !== false) target.append(item.element);
+      } catch (error) { showNotification(error.message, true); }
+    }
+  }
+  Player.addEventListener("songchange", () => renderContext());
+  document.addEventListener("contextmenu", event => {
+    const anchor = event.target?.closest?.("a[href], [data-uri]");
+    const uri = parseURI(anchor?.dataset.uri || anchor?.href);
+    if (!uri || !context.size) return;
+    setTimeout(() => renderContext([uri.toURI()], document.querySelector('[role="menu"]') || root), 0);
+  });
+  document.addEventListener("click", () => { if (context.size) renderContext(); });
+  const LocalStorage = {get: k => storage.getItem(k), set: (k, v) => storage.setItem(k, v),
+    remove: k => storage.removeItem(k), clear: () => storage.clear()};
+  window.Spicetify = {Tippy, TippyProps:{...Tippy.defaultProps}, Player, LocalStorage, showNotification, PopupModal, URI, Mousetrap,
+    ContextMenu: {Item: ContextItem, SubMenu: ContextGroup},
+    Locale: {getLocale: () => navigator.language, getRegion: () => navigator.language.split("-")[1] || ""},
+    Keyboard: {registerShortcut: (key, fn) => keyboard.bind(key, fn),
+      deregisterShortcut: key => keyboard.unbind(key),
+      _deregisterShortcut: key => keyboard.unbind(key),
+      changeShortcut(key, next) {
+        const fn = bindings.get(normalize(key));
+        keyboard.unbind(key);
+        if (fn) keyboard.bind(next, fn);
+      }},
+    Topbar: {Button: TopButton}, Playbar: {Button, Widget:Button}, Menu: {Item, SubMenu},
+    Platform: {PlaybackAPI: {
+      getVolume: Player.getVolume, setVolume: Player.setVolume, getMute: Player.getMute,
+      setMute: Player.setMute, addEventListener: (key, cb) =>
+        Player.addEventListener(key === "volume" ? "onvolumechange" : key, cb),
+      removeEventListener: (key, cb) =>
+        Player.removeEventListener(key === "volume" ? "onvolumechange" : key, cb)
+    }, PlayerAPI: {
+      getState: () => Player.data, getVolume: Player.getVolume, setVolume: Player.setVolume,
+      pause: Player.pause, resume: Player.play, skipToNext: Player.next, skipToPrevious: Player.back,
+      seekTo: seek, addEventListener: Player.addEventListener, removeEventListener: Player.removeEventListener
+    }},
+    Config: {current_theme: theme, color_scheme:"", extensions:[], custom_apps:[]}, SVGIcons: {
+      clock: '<circle cx="8" cy="8" r="7" stroke="currentColor" fill="none"/><path d="M8 3v5l3 2" fill="none" stroke="currentColor"/>'
+    }};
+  update(initial);
+  return update;
+};

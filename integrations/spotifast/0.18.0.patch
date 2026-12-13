@@ -1,0 +1,29 @@
+diff --git a/src/ui/mod.rs b/src/ui/mod.rs
+index 9dac13c..61cb25e 100644
+--- a/src/ui/mod.rs
++++ b/src/ui/mod.rs
+@@ -26,0 +27 @@ mod soloist;
++mod aquatune;
+@@ -58,0 +60 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
++    aquatune::start(ctx);
+@@ -349,0 +352,3 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
++            if aquatune::page(app, ui) {
++                return;
++            }
+diff --git a/src/ui/sidebar.rs b/src/ui/sidebar.rs
+index c2a48a4..0a385bd 100644
+--- a/src/ui/sidebar.rs
++++ b/src/ui/sidebar.rs
+@@ -1033 +1033 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
+-        page == Page::Home,
++        page == Page::Home && !super::aquatune::active(ui.ctx()),
+@@ -1038,0 +1039,6 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
++    if nav_row(ui, &palette, Icon::LayoutGrid, "Marketplace", super::aquatune::active(ui.ctx()))
++        .on_hover_text("AquaTune Marketplace")
++        .clicked()
++    {
++        super::aquatune::open(ui.ctx());
++    }
+@@ -1044 +1050 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
+-        page == Page::Search,
++        page == Page::Search && !super::aquatune::active(ui.ctx()),

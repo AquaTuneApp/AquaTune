@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AquaTune</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<aside>
+  <div class="brand">
+    <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" aria-hidden="true" viewBox="0 0 256 256">
+  <title>AquaTune</title>
+  <defs>
+    <linearGradient id="ocean" gradientUnits="userSpaceOnUse" x1="76" y1="21" x2="193" y2="218">
+      <stop stop-color="#24f1ff"/><stop offset=".46" stop-color="#00b5fa"/><stop offset="1" stop-color="#1561fd"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#ocean)">
+    <path d="M82 36 A105 105 0 1 1 32 187
+      C22 168 35 163 44 169
+      C53 176 61 169 58 162
+      C56 157 52 158 44 156
+      C32 153 32 138 40 133
+      C50 127 46 121 36 120
+      C25 119 21 107 28 99
+      C36 91 51 98 55 89
+      C58 84 55 79 49 75
+      C40 69 41 56 50 52
+      C62 46 70 57 79 53
+      C89 48 73 41 82 36Z"/>
+    <circle cx="47" cy="33" r="10.5"/><circle cx="68" cy="19" r="5.6"/>
+    <circle cx="26" cy="62" r="8"/><circle cx="41" cy="85" r="5.5"/>
+    <circle cx="15" cy="83" r="4.7"/><circle cx="21" cy="136" r="10.6"/>
+    <circle cx="15" cy="158" r="4.6"/><circle cx="26" cy="204" r="5.5"/>
+  </g>
+  <g fill="none" stroke="#081d51" stroke-linecap="round">
+    <path stroke-width="20" d="M76 101 C109 90 165 92 205 117"/>
+    <path stroke-width="16.5" d="M80 135 C112 125 157 130 191 151"/>
+    <path stroke-width="13.5" d="M84 166 C115 157 152 163 179 179"/>
+  </g>
+</svg>
+    AquaTune
+  </div>
+  <nav aria-label="Main">
+    <button data-tab="store" class="chosen"><i data-icon="grid"></i>Marketplace</button>
+    <button data-tab="snippets" hidden>Snippets</button>
+    <button data-tab="library"><i data-icon="box"></i>Installed<span id="count"></span></button>
+    <button data-tab="themes"><i data-icon="palette"></i>Themes</button>
+    <button data-tab="live"><i data-icon="wave"></i>Live panel</button>
+  </nav>
+  <section class="player">
+    <small id="connection">Connecting</small>
+    <div class="now"><div class="record"></div><div><b id="track">Spotifast</b><span id="artist"></span></div></div>
+    <progress id="progress" max="1" value="0" aria-label="Track progress"></progress>
+    <div id="transport">
+      <button data-control="previous" aria-label="Previous"><i data-icon="back"></i></button>
+      <button data-control="play-pause" aria-label="Play or pause"><i data-icon="play"></i></button>
+      <button data-control="next" aria-label="Next"><i data-icon="next"></i></button>
+    </div>
+  </section>
+  <footer>AquaTune <span id="version"></span> <span>GPLv3</span></footer>
+</aside>
+<main>
+  <header><div><small id="eyebrow">SPICETIFY CATALOG</small><h1 id="title">Marketplace</h1></div>
+    <button id="import"><i data-icon="upload"></i>Import .js</button>
+    <input type="file" accept=".js,.mjs" id="file" hidden>
+  </header>
+  <section id="store">
+    <form id="search">
+      <div class="switch"><button type="button" class="chosen" data-kind="extension">Extensions</button><button type="button" data-kind="theme">Themes</button></div>
+      <label><i data-icon="search"></i><input id="query" type="search" aria-label="Search" placeholder="Search or enter owner/repo"><button>Search</button></label>
+    </form>
+    <div class="caption"><span id="results" role="status"></span><span>GitHub</span></div>
+    <div class="grid" id="cards"></div>
+    <div class="pager"><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></div>
+  </section>
+  <section id="snippets" hidden>
+    <h2>Custom CSS</h2>
+    <p>Use CSS you trust. Styles apply to this Spotify profile and may load remote resources.</p>
+    <textarea id="css-input" spellcheck="false" aria-label="Custom CSS" maxlength="65536" placeholder="/* Your CSS */"></textarea>
+    <div class="actions"><button id="css-save" class="primary">Save and apply</button><button id="css-clear">Clear</button></div>
+  </section>
+  <section id="library" hidden>
+    <p>Enable trusted extensions for the live panel. Reapply to Spotify after changes.</p>
+    <div id="packages"></div>
+    <div class="actions"><button data-apply="spotify">Apply to Spotify</button><button data-restore="spotify">Restore Spotify</button></div>
+  </section>
+  <section id="themes" hidden>
+    <p>Pick one palette for both players. Extra CSS applies to Spotify only.</p>
+    <div class="grid" id="palettes"></div>
+    <div class="actions">
+      <button data-apply="spotifast">Apply to Spotifast</button><button data-restore="spotifast">Restore Spotifast</button>
+      <button data-apply="spotify">Apply to Spotify</button><button data-restore="spotify">Restore Spotify</button>
+    </div>
+  </section>
+  <section id="live" hidden>
+    <p>Keep this page open while using Spotifast. Extension controls appear here.</p>
+    <div id="frames"></div>
+  </section>
+</main>
+<dialog id="details"><button id="close" aria-label="Close">×</button><div id="content"></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

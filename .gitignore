@@ -1,0 +1,9 @@
+.agents/
+.sober/
+dist/
+build/
+.venv/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/

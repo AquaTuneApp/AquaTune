@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=AquaTune
+GenericName=Music Player Customization
+Comment=Manage extensions and themes for Spotify and Spotifast
+Exec=aquatune open %u
+MimeType=x-scheme-handler/aquatune;
+Icon=aquatune
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=Spotify;Spotifast;Marketplace;Extensions;Themes;
