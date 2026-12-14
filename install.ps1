@@ -7,7 +7,7 @@
         throw 'AquaTune requires 64-bit Windows and PowerShell 5.1 or newer.'
     }
     $Url = 'https://github.com/AquaTuneApp/AquaTune/releases/download/v0.1.0-preview.1/AquaTune-Setup-0.1.0-x64.exe'
-    $Expected = 'a07729f6b9738d514f36388419ceaf45ac717a0752ec5a5a327180bc382fa316'
+    $Expected = 'f77ba8f50babd1f02e09e64e3845cb6c7c3ac21cc2f4f8931f766b59ca196cd2'
     $Folder = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
     $Setup = Join-Path $Folder 'AquaTune-Setup.exe'
     New-Item -ItemType Directory -Path $Folder | Out-Null
