@@ -11,7 +11,18 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from . import __version__, runtime, themes
-from .core import Error, config_dir, digest, encode, package_identity, read_json, resource, write
+from .core import (
+    CheckedChange,
+    Error,
+    config_dir,
+    digest,
+    encode,
+    fingerprint,
+    package_identity,
+    read_json,
+    resource,
+    write,
+)
 
 
 def fast_binary():
@@ -180,6 +191,7 @@ def fast_changes(store, path, profile, action="apply"):
     state = record(store, "spotifast", path)
     if dest.parent.is_symlink() or dest.is_symlink():
         raise Error("Spotifast needs a regular themes folder and palette")
+    settings_hash = fingerprint(config)
     settings = read_json(config)
     fields = ("custom_theme", "custom_theme_cache")
     current = dest.read_bytes() if dest.exists() else None
@@ -206,7 +218,7 @@ def fast_changes(store, path, profile, action="apply"):
             changes[config] = encode(settings)
         changes[state] = None
     else:
-        colors, _ = themes.palette(store, profile)
+        colors = themes.palette(store, profile)
         changes[dest] = encode(themes.spotifast(colors))
         if settings.get("custom_theme") != selected:
             check_fast_running()
@@ -214,6 +226,9 @@ def fast_changes(store, path, profile, action="apply"):
             settings.pop("custom_theme_cache", None)
             changes[config] = encode(settings)
         changes[state] = encode({**old, "installed": digest(changes[dest])})
+    if config in changes:
+        changes[config] = CheckedChange(changes[config], settings_hash)
+    changes[dest] = CheckedChange(changes[dest], digest(current) if current is not None else None)
     return changes
 
 
@@ -235,8 +250,8 @@ MARKER = b"<!-- aquatune:managed -->"
 
 
 def assets(store, profile):
-    colors, _ = themes.palette(store, {**profile, "theme": "lagoon", "scheme": None})
-    result = {"aquatune.css": themes.spotify(colors, "").encode()}
+    colors = themes.palette(store, {**profile, "theme": "lagoon", "scheme": None})
+    result = {"aquatune.css": themes.spotify(colors).encode()}
     catalog = resource("index.html")
     result["aquatune-ui.css"] = resource("app.css").encode()
     result["aquatune-ui.js"] = resource("app.js").encode()
@@ -374,7 +389,8 @@ def spotify(store, path, action, *, refresh=False):
         check_customization(file.name for file in root.iterdir())
     state = record(store, "spotify", target)
     changes = {}
-    with store.edit(changes) as profile:
+    guard = None if action == "backup" else check_spotify_running
+    with store.edit(changes, before_commit=guard) as profile:
         current = target.read_bytes()
         checksum = digest(current)
         old = read_json(state, {})
@@ -427,5 +443,8 @@ def spotify(store, path, action, *, refresh=False):
             changes[state] = encode(
                 {"original": old["original"], "installed": digest(changes[target]), "assets": hashes}
             )
-        check_spotify_running()
+        for file in changes:
+            if file != state:
+                expected = checksum if file == target else extras.get(file.name)
+                changes[file] = CheckedChange(changes[file], expected)
         return str(target)

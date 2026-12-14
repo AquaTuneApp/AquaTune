@@ -57,6 +57,21 @@ class PluginDevelopment(unittest.TestCase):
         )
         self.assertEqual(runtime.step({})["labels"], ["Select a track"])
 
+    def test_async_player_action_sees_the_new_track(self):
+        plugin = self.load(
+            """
+            new Spicetify.Playbar.Button("Later", "clock", async () => {
+                await Promise.resolve();
+                Spicetify.Player.skipBack(10000);
+            });
+            """,
+            TRACK,
+        )
+        button = plugin.step(TRACK)["controls"][0]
+        self.assertEqual(plugin.step(TRACK, button)["commands"], [])
+        following = {**TRACK, "title": "Next song", "position": 3000}
+        self.assertEqual(plugin.step(following)["commands"], [{"action": "seek-to", "value": 0}])
+
     def test_starter_uses_only_documented_api(self):
         try:
             import quickjs
@@ -103,6 +118,22 @@ class PluginDevelopment(unittest.TestCase):
         """)
         with self.assertRaisesRegex(Error, "click failed"):
             develop.test_plugin(self.project, 1)
+
+    def test_import_after_regexp_is_still_a_browser_dependency(self):
+        notes, web = market.scan("const apostrophe = /'/g; import('https://example.org/module.js')")
+        self.assertTrue(web)
+        self.assertIn("Loads external code", notes[0])
+        self.assertEqual(market.scan("const sample = /import[(]/g; // import('example')"), ([], False))
+
+    def test_reject_invalid_manifest_branches_before_packing(self):
+        self.create()
+        path = self.project / "manifest.json"
+        data = json.loads(path.read_text())
+        for branch in ("", "release candidate", 42, None):
+            path.write_text(json.dumps({**data, "branch": branch}))
+            with self.subTest(branch=branch), self.assertRaisesRegex(Error, "Invalid GitHub ref"):
+                develop.check(self.project, True)
+            self.assertFalse((self.project.parent / "rewind-ten.zip").exists())
 
     def test_simulation_ignores_browser_apis_in_comments_and_strings(self):
         self.create()

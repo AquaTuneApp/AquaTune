@@ -261,7 +261,7 @@ function cover(repo, index) {
   return svg;
 }
 function search() {
-  const query = $("#query").value.trim().replace(/^https:\/\/github.com\//, "").replace(/\/$/, "");
+  const query = $("#query").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
   if (catalog.isRepo(query)) {
     listing(query,kind).catch(failure);
     if (results?.kind !== kind) topics("", 1);

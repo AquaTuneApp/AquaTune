@@ -86,10 +86,14 @@ def search(query="", kind="extension", page=1):
     ]
 
 
-def pin(repo, ref):
-    repo_id(repo)
+def check_ref(ref):
     if not isinstance(ref, str) or not re.fullmatch(r"[\w./+-]{1,200}", ref):
         raise Error("Invalid GitHub ref")
+
+
+def pin(repo, ref):
+    repo_id(repo)
+    check_ref(ref)
     if re.fullmatch("[0-9a-f]{40}", ref):
         return ref
     params = urlencode({"sha": ref, "per_page": 1})
@@ -177,7 +181,7 @@ def choose(entries, name):
 def scan(code):
     """Hints only. Dynamic lookups are not reliably detectable."""
     literals = re.compile(
-        r"""//[^\r\n\u2028\u2029]*|/\*.*?\*/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""",
+        r"""(?:^|(?<=[=(:,!&|?;{}\[]))[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\[\r\n])+/[dgimsuvy]*|//[^\r\n\u2028\u2029]*|/\*.*?\*/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""",
         flags=re.S,
     )
 
@@ -304,7 +308,7 @@ def remote(repo, name=None, ref=None, direct_path=None, manifest_sha=None, kind=
     else:
         revision, entries = listing(repo, manifest_sha or ref, kind)
         entry = choose(entries, name)
-        if entry.get("branch") and ref is None:
+        if "branch" in entry and ref is None:
             revision = pin(repo, entry["branch"])
     return collect(entry, repo, revision, lambda path: raw(repo, revision, path))
 

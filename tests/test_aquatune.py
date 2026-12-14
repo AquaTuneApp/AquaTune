@@ -470,7 +470,7 @@ class Project(unittest.TestCase):
         self.assertEqual(set(p["items"]), {"active", "coral"})
         self.assertFalse(p["items"]["active"]["enabled"])
         themes.select(self.store, "coral", "Pink")
-        colors, _ = themes.palette(self.store, self.store.read())
+        colors = themes.palette(self.store, self.store.read())
         self.assertEqual(colors["button"], "#ff5e6e")
         self.assertEqual(themes.spotifast(colors)["base"], "light")
         with self.assertRaises(Error):
@@ -530,6 +530,60 @@ class Project(unittest.TestCase):
         with self.assertRaisesRegex(Error, "Invalid xpui"):
             self.cli("setup")
         self.assertEqual(archive.read_bytes(), b"corrupt")
+
+    def test_spotify_starts_while_writing_the_staged_archive(self):
+        target = self.apps / "xpui.spa"
+        with ZipFile(target, "w") as archive:
+            archive.writestr("index.html", "<body>player</body>")
+        original = target.read_bytes()
+        inode = target.stat().st_ino
+        sync = os.fsync
+
+        def start_after_sync(fd):
+            sync(fd)
+            if list(self.apps.glob(".aquatune-*")):
+                self.running.return_value = True
+
+        with patch.object(os, "fsync", side_effect=start_after_sync):
+            self.assertIn("Spotify is open", self.cli("setup"))
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertEqual(list(self.apps.iterdir()), [target])
+        self.assertFalse(clients.record(self.store, "spotify", target).exists())
+
+    def test_client_files_edited_during_apply_are_preserved(self):
+        target = self.apps / "xpui.spa"
+        with ZipFile(target, "w") as archive:
+            archive.writestr("index.html", "<body>player</body>")
+        pack = clients.pack
+
+        def update_spotify(*args):
+            packed = pack(*args)
+            target.write_bytes(b"updated by client")
+            return packed
+
+        with (
+            patch.object(clients, "pack", side_effect=update_spotify),
+            self.assertRaisesRegex(Error, "File changed"),
+        ):
+            self.cli("apply", "spotify")
+        self.assertEqual(target.read_bytes(), b"updated by client")
+        self.assertFalse(clients.record(self.store, "spotify", target).exists())
+
+        write(self.settings, b'{"volume": 50}')
+        palette = themes.palette
+
+        def update_settings(*args):
+            self.settings.write_bytes(b'{"volume": 33}')
+            return palette(*args)
+
+        with (
+            patch.object(themes, "palette", side_effect=update_settings),
+            self.assertRaisesRegex(Error, "File changed"),
+        ):
+            clients.fast(self.store, self.fast, "apply")
+        self.assertEqual(read_json(self.settings), {"volume": 33})
+        self.assertFalse((self.fast / "themes/AquaTune.json").exists())
 
     def test_spotify_starts_during_preparation(self):
         for target in (self.apps / "xpui.spa", self.apps / "xpui/index.html"):

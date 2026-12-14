@@ -11,7 +11,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from . import __version__
-from .core import Error, digest, encode, read_json, replace_files
+from .core import CheckedChange, Error, digest, encode, fingerprint, read_json, replace_files
 
 
 def running(name):
@@ -60,15 +60,19 @@ def check_path(path):
 
 
 def check_files(folder, files):
+    checked = {}
     for name, expected in files.items():
         path = folder / name
         if not path.is_relative_to(folder) or ".." in path.parts or Path(name).anchor:
             raise Error("Invalid installation record")
         check_path(path)
-        if path.exists() and (
+        present = path.exists()
+        checked[path] = expected if present else None
+        if present and (
             not path.is_file() or path.stat().st_nlink != 1 or digest(path.read_bytes()) != expected
         ):
             raise Error(f"File changed outside AquaTune: {path}")
+    return checked
 
 
 def inventory(folder, menu, registered):
@@ -77,18 +81,19 @@ def inventory(folder, menu, registered):
     if not registered:
         if folder.exists() and any(folder.iterdir()):
             raise Error(f"Unmanaged installation at {folder}")
-        return {}, {}
+        return {}, {}, {}
+    checked = {folder / RECEIPT: fingerprint(folder / RECEIPT)}
     record = read_json(folder / RECEIPT, {})
     files, links = record.get("files"), record.get("links")
     if not isinstance(files, dict) or not files or not isinstance(links, dict) or links.keys() - LINKS:
         raise Error(f"Missing or invalid AquaTune installation record at {folder}")
-    check_files(folder, files)
-    check_files(menu, links)
-    return files, links
+    checked.update(check_files(folder, files))
+    checked.update(check_files(menu, links))
+    return files, links, checked
 
 
 def deploy(source, folder, menu, registered):
-    owned, links = inventory(folder, menu, registered)
+    owned, links, checked = inventory(folder, menu, registered)
     files = {str(p.relative_to(source)): p for p in source.rglob("*") if p.is_file()}
     shortcuts = {name: source.parent / "Shortcuts" / name for name in LINKS}
     changes = {}
@@ -105,18 +110,19 @@ def deploy(source, folder, menu, registered):
             "links": {name: digest(changes[menu / name]) for name in shortcuts},
         }
     )
+    changes = {p: CheckedChange(data, checked.get(p)) for p, data in changes.items()}
     with replace_files(changes):
         integrate(folder, True)
 
 
 def remove(folder, menu):
-    files, links = inventory(folder, menu, True)
+    files, links, checked = inventory(folder, menu, True)
     paths = [folder / name for name in files] + [menu / name for name in links] + [folder / RECEIPT]
     for path in paths:
         if path.exists():
             with path.open("r+b"):
                 pass
-    with replace_files(dict.fromkeys(paths)):
+    with replace_files({p: CheckedChange(None, checked[p]) for p in paths}):
         integrate(folder, False)
     directories = {p for path in paths for p in path.parents if p.is_relative_to(folder)}
     for directory in sorted(directories, reverse=True):

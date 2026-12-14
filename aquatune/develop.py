@@ -97,6 +97,8 @@ def check(root, pack=False):
     entries = market.parse(data, strict=True)
     contents = {"manifest.json": data}
     for entry in entries:
+        if "branch" in entry:
+            market.check_ref(entry["branch"])
         if not entry["name"].strip():
             raise Error("Expected a non-empty package name")
         if "main" in entry and ("schemes" in entry or "usercss" in entry):

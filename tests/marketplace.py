@@ -215,12 +215,28 @@ def playback_actions(page):
         bar.firstChild.disabled = true;
         press();
         bar.firstChild.disabled = false;
+        const position = document.querySelector("[data-testid=playback-position]");
+        position.remove();
+        bar.firstChild.removeAttribute("value");
+        press();
+        duration.before(position);
+        position.textContent = "–:–";
+        bar.firstChild.setAttribute("max", "bad");
+        press();
+        bar.firstChild.setAttribute("max", "180");
+        bar.firstChild.setAttribute("value", "35");
+        bar.firstChild.value = "35";
+        position.remove();
+        press();
+        bar.firstChild.value = "35";
+        duration.before(position);
+        position.textContent = "0:35";
         press();
         return attempts;
     }""")
-    for value, message in attempts[:3]:
-        assert value == "35" and "Control unavailable" in message and "25 s" not in message
-    assert attempts[3] == ["25", "Playing · 25 s"]
+    for value, message in attempts[:-2]:
+        assert value != "0" and "Control unavailable" in message and "25 s" not in message
+    assert attempts[-2:] == [["25", "Playing · 25 s"]] * 2
     assert page.evaluate("""() => {
         const {Menu, Player} = Spicetify;
         const notices = document.querySelector(".sf-notices");
@@ -617,6 +633,21 @@ def exercise(browser):
             ["example/widgets", "extension"],
             ["example/widgets", "theme"],
         ]
+        assert page.evaluate("""async () => {
+            const request = AquaTuneCatalog.request;
+            const load = async code => {
+                const file = new File([code], "same.js");
+                const pkg = await request("inspect", {file});
+                await request("install", {ticket:pkg.ticket});
+                return pkg;
+            };
+            const first = await load("const apostrophe = /'/g; import('https://example.org/module.js')");
+            const second = await load("const name = 'distinct'");
+            if (!first.notes.some(n => n.includes("additional code"))) return false;
+            try { await load("const name = 'distinct'"); }
+            catch (error) { return error.message === "Already installed" && first.files.main !== second.files.main; }
+            return false;
+        }""")
         manifest.append({"name": "First", "main": "another.js"})
         frame.locator("[data-kind=extension]").click()
         download.click()

@@ -10,8 +10,9 @@ window.AquaTuneCatalog = (() => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const isRepo = value => /^[a-zA-Z0-9_-][\w.-]*\/[a-zA-Z0-9_-][\w.-]*$/.test(value);
   const isShared = key => Object.hasOwn(base.items, key);
-  const installed = (items, kind, name, source) => Object.values(items).some(item =>
-    item.kind === kind && item.name === name && item.source.toLowerCase() === source.toLowerCase());
+  const installed = (items, kind, name, source, files) => Object.values(items).some(item =>
+    item.kind === kind && item.name === name && item.source.toLowerCase() === source.toLowerCase() &&
+    (isRepo(source) || item.files.main === files?.main));
   const token = () => crypto.randomUUID();
   const maxFile = 4 * 1024 * 1024;
   const decode = bytes => new TextDecoder("utf-8",{fatal:true}).decode(bytes);
@@ -39,6 +40,7 @@ window.AquaTuneCatalog = (() => {
   const github = async path => JSON.parse((await get("https://api.github.com/" + path)).text);
   async function pin(repo, branch = "HEAD") {
     check(isRepo(repo),"Invalid repository");
+    check(typeof branch === "string" && /^[\w./+-]{1,200}$/.test(branch),"Invalid GitHub ref");
     if (/^[0-9a-f]{40}$/.test(branch)) return branch;
     const commits = await github("repos/" + repo + "/commits?per_page=1&sha=" + encodeURIComponent(branch));
     check(/^[0-9a-f]{40}$/.test(commits[0]?.sha),"Missing commit");
@@ -117,7 +119,7 @@ window.AquaTuneCatalog = (() => {
       check(entry,"Package unavailable");
       if ("aquatune" in entry)
         check(entry.aquatune?.api === window.AquaTune.apiVersion, "Unsupported AquaTune API");
-      revision = entry.branch ? await pin(input.repo,entry.branch) : catalog.revision;
+      revision = "branch" in entry ? await pin(input.repo,entry.branch) : catalog.revision;
       for (const k of entry.kind === "theme" ? ["schemes","usercss"] : ["main"]) {
         if (k === "usercss" && !entry[k]) continue;
         const suffix = {main:/\.m?js$/i, schemes:/\.ini$/i, usercss:/\.css$/i}[k];
@@ -130,7 +132,7 @@ window.AquaTuneCatalog = (() => {
     }
     check(!Object.values(content).some(text => /^\s*<(?:html|!doctype)/i.test(text)),"Unexpected HTML file");
     if (content.main) {
-      const literals = /\/\/[^\r\n\u2028\u2029]*|\/\*.*?\*\/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/gs;
+      const literals = /(?:^|(?<=[=(:,!&|?;{}\[]))[ \t]*\/(?![\/*])(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^\/\\\[\r\n])+\/[dgimsuvy]*|\/\/[^\r\n\u2028\u2029]*|\/\*.*?\*\/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/gs;
       const code = content.main.replace(literals, token => {
         if (token[0] !== "`") return " ";
         return Array.from(token.matchAll(/(?<!\\)\$\{(.*?)\}/gs), m => m[1].replace(literals, " ")).join(" ");
@@ -193,7 +195,7 @@ window.AquaTuneCatalog = (() => {
     if (op === "install") {
       const pkg = data.downloads?.[input.ticket];
       check(pkg,"Review package again");
-      check(!installed(p.items, pkg.kind, pkg.name, pkg.source),"Already installed");
+      check(!installed(p.items, pkg.kind, pkg.name, pkg.source, pkg.files),"Already installed");
       const id = "local:" + token();
       pkg.enabled = pkg.kind === "extension";
       if (pkg.kind === "theme") {

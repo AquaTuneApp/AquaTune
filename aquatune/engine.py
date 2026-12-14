@@ -50,10 +50,11 @@ class Extension:
         self.ctx.eval(f"Object.assign(Spicetify.Config,{json.dumps(config)})")
 
     def step(self, state, control=None):
+        self.ctx.eval(f"updatePlayer({json.dumps(state)})")
         for _ in range(32):
             if not self.ctx.execute_pending_job():
                 break
-        result = json.loads(self.ctx.eval(f"step({json.dumps(state)},{json.dumps(control)})"))
+        result = json.loads(self.ctx.eval(f"step({json.dumps(control)})"))
         if not isinstance(result, dict):
             raise Error("Invalid extension output")
         saved = result.pop("storage", None)
@@ -207,8 +208,7 @@ def run(store, args):
                             if not changed:
                                 continue
                             item = profile["items"][key]
-                            if item.get("web") or item.get("module"):
-                                report[key] = {"web": True}
+                            if item.get("web"):
                                 continue
                             script = store.get(item["files"]["main"]).decode("utf-8-sig")
                         if state is None and time.monotonic() < deadline:
