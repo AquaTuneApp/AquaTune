@@ -41,6 +41,8 @@ window.AquaTuneCatalog = (() => {
   async function pin(repo, branch = "HEAD") {
     check(isRepo(repo),"Invalid repository");
     check(typeof branch === "string" && /^[\p{L}\p{N}_./+-]{1,200}$/u.test(branch),"Invalid GitHub ref");
+    check(!branch.includes("..") && !branch.endsWith(".") &&
+      branch.split("/").every(part => part && !part.startsWith(".") && !part.endsWith(".lock")), "Invalid GitHub ref");
     if (/^[0-9a-f]{40}$/.test(branch)) return branch;
     const commits = await github("repos/" + repo + "/commits?per_page=1&sha=" + encodeURIComponent(branch));
     check(/^[0-9a-f]{40}$/.test(commits[0]?.sha),"Missing commit");
@@ -132,7 +134,7 @@ window.AquaTuneCatalog = (() => {
     }
     check(!Object.values(content).some(text => /^\s*<(?:html|!doctype)/i.test(text)),"Unexpected HTML file");
     if (content.main) {
-      const literals = /(?:^|(?<=[=(:,!&|?;{}\[]))[ \t]*\/(?![\/*])(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^\/\\\[\r\n])+\/[dgimsuvy]*|\/\/[^\r\n\u2028\u2029]*|\/\*.*?\*\/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/gs;
+      const literals = /(?:^|(?<=[=(:,!&|?;{}\[])|(?<==>)|\breturn\b)\s*\/(?![\/*])(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^\/\\\[\r\n])+\/[dgimsuvy]*|\/\/[^\r\n\u2028\u2029]*|\/\*.*?\*\/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/gs;
       const code = content.main.replace(literals, token => {
         if (token[0] !== "`") return " ";
         return Array.from(token.matchAll(/(?<!\\)\$\{(.*?)\}/gs), m => m[1].replace(literals, " ")).join(" ");

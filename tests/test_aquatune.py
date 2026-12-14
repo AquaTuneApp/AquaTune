@@ -551,6 +551,51 @@ class Project(unittest.TestCase):
         self.assertEqual(list(self.apps.iterdir()), [target])
         self.assertFalse(clients.record(self.store, "spotify", target).exists())
 
+    def test_recheck_retained_files_after_guard(self):
+        retained = self.path / "retained"
+        record = self.path / "record"
+        retained.write_bytes(b"original")
+        changes = {
+            retained: core.CheckedChange(b"original", core.fingerprint(retained)),
+            record: b"done",
+        }
+        with self.assertRaisesRegex(Error, "File changed"):
+            with core.replace_files(changes, lambda: retained.write_bytes(b"intervening edit")):
+                self.fail("A stale record was accepted")
+        self.assertFalse(record.exists())
+        self.assertEqual(retained.read_bytes(), b"intervening edit")
+
+    def test_fast_selection_rechecked_on_restore_and_late_launch(self):
+        write(self.settings, b'{"volume": 1}')
+        self.running.side_effect = [False, True]
+        with self.assertRaises(clients.PlayerOpen):
+            clients.fast(self.store, self.fast, "apply")
+        self.running.side_effect = None
+        self.assertEqual(read_json(self.settings), {"volume": 1})
+        clients.fast(self.store, self.fast, "apply")
+        write(self.settings, b'{"volume": 2}')
+        with self.assertRaisesRegex(Error, "File changed"):
+            changes = {}
+            with self.store.edit(changes) as profile:
+                changes.update(clients.fast_changes(self.store, self.fast, profile, "restore"))
+                write(self.settings, b'{"custom_theme": "AquaTune.json"}')
+        self.assertTrue((self.fast / "themes/AquaTune.json").exists())
+
+    def test_rollback_rechecks_the_destination_after_sync(self):
+        target = self.path / "xpui.spa"
+        target.write_bytes(b"original")
+        sync = os.fsync
+
+        def edit_during_restore(fd):
+            sync(fd)
+            target.write_bytes(b"newer client")
+
+        with patch.object(os, "fsync") as flush, self.assertRaisesRegex(OSError, "last step"):
+            with core.replace_files({target: b"installed"}):
+                flush.side_effect = edit_during_restore
+                raise OSError("last step")
+        self.assertEqual(target.read_bytes(), b"newer client")
+
     def test_rollback_preserves_later_edits(self):
         old = self.path / "old"
         added = self.path / "nested/added"

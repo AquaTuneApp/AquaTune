@@ -89,6 +89,12 @@ def search(query="", kind="extension", page=1):
 def check_ref(ref):
     if not isinstance(ref, str) or not re.fullmatch(r"[\w./+-]{1,200}", ref):
         raise Error("Invalid GitHub ref")
+    if (
+        ".." in ref
+        or ref.endswith(".")
+        or any(not part or part.startswith(".") or part.endswith(".lock") for part in ref.split("/"))
+    ):
+        raise Error("Invalid GitHub ref")
 
 
 def pin(repo, ref):
@@ -181,7 +187,7 @@ def choose(entries, name):
 def scan(code):
     """Hints only. Dynamic lookups are not reliably detectable."""
     literals = re.compile(
-        r"""(?:^|(?<=[=(:,!&|?;{}\[]))[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\[\r\n])+/[dgimsuvy]*|//[^\r\n\u2028\u2029]*|/\*.*?\*/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""",
+        r"""(?:^|(?<=[=(:,!&|?;{}\[])|(?<==>)|\breturn\b)\s*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\[\r\n])+/[dgimsuvy]*|//[^\r\n\u2028\u2029]*|/\*.*?\*/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""",
         flags=re.S,
     )
 

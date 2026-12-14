@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from importlib.resources import files
 from pathlib import Path
@@ -63,6 +64,7 @@ def put_or_delete(path, data, mode=0o600):
 class CheckedChange(NamedTuple):
     data: bytes | None
     expected: str | None
+    guard: Callable[[], None] | None = None
 
 
 def file_version(path):
@@ -82,8 +84,14 @@ def fingerprint(path):
 def restore_if_unchanged(path, original, mode, written):
     if path.is_symlink() or (path.exists() and not path.is_file()):
         return
-    if fingerprint(path) == written:
-        put_or_delete(path, original, mode)
+    if fingerprint(path) != written:
+        return
+    if original is None:
+        path.unlink(missing_ok=True)
+        return
+    with staged_file(path, original, mode) as tmp:
+        if fingerprint(path) == written:
+            os.replace(tmp, path)
 
 
 def remove_empty(directory):
@@ -96,12 +104,15 @@ def replace_files(changes, before_commit=None):
     with ExitStack() as rollback, ExitStack() as staged:
         pending = []
         expected = {}
+        guards = []
         for target, data in changes.items():
             if target.is_symlink():
                 raise Error(f"Refusing to modify symlink {target}")
             previous = target.read_bytes() if target.exists() else None
             if isinstance(data, CheckedChange):
                 expected[target] = data.expected
+                if data.guard is not None:
+                    guards.append(data.guard)
                 data = data.data
             if previous != data:
                 for directory in reversed(target.parents):
@@ -118,13 +129,24 @@ def replace_files(changes, before_commit=None):
         for target, original in expected.items():
             if fingerprint(target) != original:
                 raise Error(f"File changed during setup: {target}. Retry after checking your files.")
+        retained = versions.keys() - {row[0] for row in pending}
+
+        def check_retained():
+            for target in retained:
+                if file_version(target) != versions[target]:
+                    raise Error(f"File changed during setup: {target}. Retry after checking your files.")
+
+        for guard in guards:
+            guard()
         if before_commit is not None:
             before_commit()
+        check_retained()
         for target, data, previous, mode, written in pending:
             if target in versions and file_version(target) != versions[target]:
                 raise Error(f"File changed during setup: {target}. Retry after checking your files.")
             rollback.callback(restore_if_unchanged, target, previous, mode, written)
             put_or_delete(target, data, mode)
+        check_retained()
         yield
         rollback.pop_all()
 

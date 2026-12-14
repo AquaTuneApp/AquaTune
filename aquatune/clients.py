@@ -17,7 +17,6 @@ from .core import (
     config_dir,
     digest,
     encode,
-    fingerprint,
     package_identity,
     read_json,
     resource,
@@ -191,7 +190,8 @@ def fast_changes(store, path, profile, action="apply"):
     state = record(store, "spotifast", path)
     if dest.parent.is_symlink() or dest.is_symlink():
         raise Error("Spotifast needs a regular themes folder and palette")
-    settings_hash = fingerprint(config)
+    original_settings = config.read_bytes()
+    settings_hash = digest(original_settings)
     settings = read_json(config)
     fields = ("custom_theme", "custom_theme_cache")
     current = dest.read_bytes() if dest.exists() else None
@@ -226,8 +226,8 @@ def fast_changes(store, path, profile, action="apply"):
             settings.pop("custom_theme_cache", None)
             changes[config] = encode(settings)
         changes[state] = encode({**old, "installed": digest(changes[dest])})
-    if config in changes:
-        changes[config] = CheckedChange(changes[config], settings_hash)
+    guard = check_fast_running if config in changes else None
+    changes[config] = CheckedChange(changes.get(config, original_settings), settings_hash, guard)
     changes[dest] = CheckedChange(changes[dest], digest(current) if current is not None else None)
     return changes
 

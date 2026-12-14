@@ -159,19 +159,31 @@ with ExitStack() as temporary:
                 if parent.is_relative_to(app) and not parent.exists():
                     parent.mkdir()
                     rollback.callback(remove_empty, parent)
+            written = fingerprint(new)
             if fingerprint(target) != expected[target]:
                 conflict(target)
-            if target.exists():
+            if expected[target] is not None:
                 backup = new.with_name(new.name + ".old")
-                rollback.callback(restore, backup, target, fingerprint(new))
+                rollback.callback(restore, backup, target, written)
                 target.replace(backup)
+                if fingerprint(backup) != expected[target]:
+                    conflict(target)
             else:
-                rollback.callback(restore, None, target, fingerprint(new))
+                rollback.callback(restore, None, target, written)
+            if os.path.lexists(target):
+                conflict(target)
             new.replace(target)
+            expected[target] = written
+        for path, required in expected.items():
+            if fingerprint(path) != required:
+                conflict(path)
         rollback.pop_all()
 print("Marketplace is built into Spotifast (AquaTune).", flush=True)
 if shutil.which("aquatune") != str(cli):
     print('For this shell run: export PATH="$HOME/.local/bin:$PATH"', flush=True)
+for path in (cli, app / "aquatune"):
+    if fingerprint(path) != expected[path]:
+        conflict(path)
 if subprocess.run([cli, "setup"]).returncode:
     sys.exit("AquaTune is installed. Check Spotify and retry with aquatune setup.")
 subprocess.run([cli, "status"], check=True)

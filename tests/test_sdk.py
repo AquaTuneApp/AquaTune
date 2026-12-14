@@ -92,6 +92,21 @@ class PluginDevelopment(unittest.TestCase):
         following = {**TRACK, "title": "New track", "position": 3000}
         self.assertEqual(plugin.step(following)["commands"], [{"action": "seek-to", "value": 0}])
 
+    def test_timers_wait_for_playback_after_a_player_command(self):
+        plugin = self.load(
+            """
+            Date.now = () => 100;
+            const player = Spicetify.Player;
+            setTimeout(() => player.next(), 50);
+            setTimeout(() => player.skipBack(10000), 50);
+            Date.now = () => 200;
+            """,
+            TRACK,
+        )
+        self.assertEqual(plugin.step(TRACK)["commands"], [{"action": "next"}])
+        following = {**TRACK, "title": "New track", "position": 3000}
+        self.assertEqual(plugin.step(following)["commands"], [{"action": "seek-to", "value": 0}])
+
     def test_starter_uses_only_documented_api(self):
         try:
             import quickjs
@@ -143,6 +158,9 @@ class PluginDevelopment(unittest.TestCase):
         notes, web = market.scan("const apostrophe = /'/g; import('https://example.org/module.js')")
         self.assertTrue(web)
         self.assertIn("Loads external code", notes[0])
+        for prefix in ("const f = s => ", "function f(){return ", "const f =\n"):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(market.scan(prefix + "/'/.test(s); import('extra')")[1])
         self.assertEqual(market.scan("const sample = /import[(]/g; // import('example')"), ([], False))
 
     def test_reject_invalid_manifest_branches_before_packing(self):
@@ -152,7 +170,15 @@ class PluginDevelopment(unittest.TestCase):
         path.write_text(json.dumps({**data, "branch": "café"}))
         with redirect_stdout(io.StringIO()):
             develop.check(self.project)
-        for branch in ("", "release candidate", 42, None):
+        for branch in (
+            "",
+            "release candidate",
+            "release//preview",
+            "release/",
+            "feature..preview",
+            42,
+            None,
+        ):
             path.write_text(json.dumps({**data, "branch": branch}))
             with self.subTest(branch=branch), self.assertRaisesRegex(Error, "Invalid GitHub ref"):
                 develop.check(self.project, True)

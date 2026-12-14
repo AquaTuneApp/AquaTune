@@ -246,7 +246,7 @@
       playing: media?.playbackState === "playing" || button?.getAttribute("data-paused") === "false"
         || /^(pause|пауза)/i.test(button?.ariaLabel || ""),
       duration, position,
-      volume: Number(volume()?.value ?? 0) / (Number(volume()?.max) || 1),
+      volume: range(volume())?.fraction ?? 0,
       saved: active(heart()), shuffle: active(shuffle()),
       repeat: repeatMode()
     };

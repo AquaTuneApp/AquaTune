@@ -73,6 +73,7 @@ function updatePlayer(state) {
 }
 function step(selection) {
   for (const [id,t] of Array.from(timers)) {
+    if (output.length) break;
     if (Date.now() < t.next) continue;
     if (t.repeat) t.next=Date.now()+t.interval;
     else timers.delete(id);

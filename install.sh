@@ -4,7 +4,7 @@
 (
     set -eu
     url='https://github.com/AquaTuneApp/AquaTune/releases/download/v0.1.0-preview.1/install-aquatune.sh'
-    sha256='ce2095f7233753c1ea3fe96122d01b15b50352e8b6ba625f9f7e15886f863229'
+    sha256='426092f6674ce26f95916c10609ca38c833a18ed5985809e237f7ec597f98aad'
     if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
         echo 'This AquaTune preview requires Linux x86-64.' >&2
         exit 1
