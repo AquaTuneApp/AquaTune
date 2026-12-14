@@ -164,7 +164,7 @@ def execute(args):
                 print(f"{entry['kind']}\t{entry['name']}\t{entry.get('description', '')}")
     elif cmd == "install":
         pkg = market.install_source(args.source, args.name, args.ref)
-        if args.sha256 and pkg.meta["files"].get("main") != args.sha256.lower():
+        if args.sha256 is not None and pkg.meta["files"].get("main") != args.sha256.lower():
             raise Error("SHA-256 mismatch. No changes made.")
         key = pkg.save(store, replace=args.replace, enable=args.enable)
         print(json.dumps({"id": key, **pkg.meta}, ensure_ascii=False, indent=2))
@@ -184,6 +184,8 @@ def execute(args):
     elif cmd == "theme":
         if args.id:
             themes.select(store, args.id, args.scheme)
+        elif args.scheme is not None:
+            raise Error("--scheme requires a theme ID")
         profile = store.read()
         print("Built-in:", ", ".join(themes.BUILTINS))
         for key, item in profile["items"].items():
@@ -191,6 +193,8 @@ def execute(args):
                 print(key, ", ".join(item["schemes"]))
         print("Selected:", profile["theme"], profile["scheme"] or "")
     elif cmd in ("backup", "apply", "restore"):
+        if cmd == "backup" and args.refresh and args.client == "spotifast":
+            raise Error("--refresh requires a Spotify or both-client backup")
         if args.client in ("spotify", "both"):
             print(
                 "Spotify",

@@ -18,16 +18,22 @@
         if ((Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash -ne $Expected) {
             throw 'AquaTune checksum mismatch. Nothing was installed.'
         }
+        $AddedPath = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\AquaTune', 'AddedPath', $null)
         $Process = Start-Process -FilePath $Setup -ArgumentList '/S' -Wait -PassThru
-        if ($Process.ExitCode -eq 3) {
-            throw 'AquaTune is installed, but Spotify activation failed. Run aquatune setup for details.'
-        }
-        if ($Process.ExitCode -ne 0) {
+        if ($Process.ExitCode -notin 0, 3) {
             throw "AquaTune setup exited with code $($Process.ExitCode). Quit the player and retry."
         }
         $Root = Join-Path $env:LOCALAPPDATA 'Programs\AquaTune'
         $Bin = Join-Path $Root 'bin'
+        if ($AddedPath -eq $Root) {
+            $env:Path = ($env:Path -split ';' | Where-Object {
+                [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).Replace('/', '\').TrimEnd('\') -ne $Root
+            }) -join ';'
+        }
         if (($env:Path -split ';') -notcontains $Bin) { $env:Path = "$Bin;$env:Path" }
+        if ($Process.ExitCode -eq 3) {
+            throw 'AquaTune is installed, but Spotify activation failed. Run aquatune setup for details.'
+        }
         & (Join-Path $Root 'aquatune.exe') status
         if ($LASTEXITCODE -ne 0) { throw 'Could not read the AquaTune profile.' }
         Write-Host 'Open Marketplace next to Home. If Spotify was open or missing, quit it after its first launch and run aquatune setup.'

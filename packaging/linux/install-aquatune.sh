@@ -43,6 +43,10 @@ receipt = app / ".aquatune-files.json"
 def conflict(path):
     sys.exit(f"Unmanaged or modified destination: {path}. No installation files were changed.")
 
+def restore(backup, target):
+    if backup.exists():
+        backup.replace(target)
+
 def desktop_path(path):
     value = str(path)
     for char in ('\\', '"', chr(96), '$'):
@@ -133,8 +137,8 @@ with ExitStack() as temporary:
                     rollback.callback(parent.rmdir)
             if target.exists():
                 backup = new.with_name(new.name + ".old")
+                rollback.callback(restore, backup, target)
                 target.replace(backup)
-                rollback.callback(backup.replace, target)
             else:
                 rollback.callback(target.unlink, missing_ok=True)
             new.replace(target)

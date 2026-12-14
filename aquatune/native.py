@@ -29,6 +29,8 @@ def hints(item):
 def installed(store, title="Installed", runtime=None):
     if runtime is None:
         runtime = engine.runtime_query(store)
+    if runtime.get("timed_out"):
+        title += " · Spotifast request timed out"
     p = store.read()
     rows = []
     for ticket, item in p.get("downloads", {}).items():

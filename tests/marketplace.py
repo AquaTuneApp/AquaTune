@@ -19,6 +19,37 @@ PALETTE = "[DEFAULT]\ntext=fff\n[2025]\nmain=abc\n[2024]\nmain=def\n[2025]\nbutt
 SHA = "c" * 40
 
 
+def context_actions(page):
+    page.evaluate("""() => {
+        document.querySelector("main").insertAdjacentHTML("beforeend",
+            '<a data-testid="context-item-link" href="/track/playing">Playing</a>' +
+            '<span data-uri="spotify:track:selected">Selected</span><div role="menu"></div>');
+        const {ContextMenu, Player} = Spicetify;
+        const record = uris => window.selection = [uris, Player.data.item.uri];
+        new ContextMenu.Item("Use track", record).register();
+        const child = new ContextMenu.Item("Use grouped track", record);
+        new ContextMenu.SubMenu("More", [child]).register();
+    }""")
+    page.wait_for_function("Spicetify.Player.data?.item.uri === 'spotify:track:playing'")
+    menu = page.get_by_role("menu")
+    for action, track in (("Use track", "next"), ("Use grouped track", "last")):
+        page.locator("[data-uri]").dispatch_event("contextmenu")
+        if track == "last":
+            menu.locator("summary").click()
+            page.locator("[data-testid=context-item-link]").evaluate("a => a.href = '/track/polled'")
+            page.wait_for_function("Spicetify.Player.data.item.uri === 'spotify:track:polled'")
+        result = menu.get_by_role("button", name=action).evaluate(
+            """(button, track) => {
+                document.querySelector('[data-testid=context-item-link]').href = '/track/' + track;
+                button.click();
+                return window.selection;
+            }""",
+            track,
+        )
+        assert result == [["spotify:track:selected"], "spotify:track:" + track]
+        assert menu.get_by_role("button").count() == 0
+
+
 def exercise(browser):
     with (
         tempfile.TemporaryDirectory() as folder,
@@ -179,15 +210,32 @@ def exercise(browser):
                     )
                     == end
                 )
-        assert (
-            page.evaluate("""() => {
-            setMode(2);
-            document.querySelector('[data-testid=control-button-repeat]').ariaLabel='Wiederholen';
-            Spicetify.Player.setRepeat(1);
-            return mode;
-        }""")
-            == 2
+        page.wait_for_function("Spicetify.Player.getRepeat() === 2")
+        page.locator("[data-testid=control-button-repeat]").evaluate(
+            "button => button.ariaLabel = 'Wiederholen'"
         )
+        page.wait_for_function("Spicetify.Player.getRepeat() === undefined")
+        page.evaluate("Spicetify.Player.setRepeat(1)")
+        assert page.evaluate("mode") == 2
+        assert page.get_by_role("status").get_by_text("Repeat mode unavailable: context").is_visible()
+        context_actions(page)
+        home = page.locator("body > button").first
+        for label in ("Početna", "Почетна", None):
+            home.evaluate(
+                """(button, label) => {
+                    if (label) button.ariaLabel = label;
+                    else {
+                        button.removeAttribute("aria-label");
+                        button.dataset.testid = "home-link";
+                    }
+                }""",
+                label,
+            )
+            page.locator("#aquatune-marketplace").click()
+            assert page.locator("main iframe").is_visible()
+            home.click()
+            assert page.locator("main iframe").count() == 0
+            assert page.get_by_text("Library", exact=True).is_visible()
         page.locator("#aquatune-marketplace").click()
         frame = page.frame_locator("main iframe")
         download = frame.locator("article button")

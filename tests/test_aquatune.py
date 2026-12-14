@@ -40,6 +40,61 @@ class Project(unittest.TestCase):
     def local(self):
         return market.install_source(str(self.script))
 
+    def cli(self, *command):
+        args = [
+            "--home",
+            str(self.store.root),
+            "--spotify-path",
+            str(self.apps),
+            "--spotifast-config",
+            str(self.fast),
+            *command,
+        ]
+        with redirect_stdout(io.StringIO()) as output:
+            execute(parser().parse_args(args))
+        return output.getvalue()
+
+    def test_install_checks_every_supplied_digest_before_enabling(self):
+        self.cli("install", str(self.script))
+        before = self.store.read()
+        self.script.write_bytes(b"Spicetify.Player.next();")
+        command = ("install", str(self.script), "--replace", "--enable", "--sha256")
+        for supplied in ("", "abc", "g" * 64, "0" * 64):
+            with self.subTest(supplied=supplied), self.assertRaisesRegex(Error, "SHA-256"):
+                self.cli(*command, supplied)
+            self.assertEqual(self.store.read(), before)
+        expected = hashlib.sha256(self.script.read_bytes()).hexdigest()
+        self.cli(*command, expected.upper())
+        item = self.store.read()["items"]["test"]
+        self.assertTrue(item["enabled"])
+        self.assertEqual(item["files"]["main"], expected)
+
+    def test_refresh_requires_spotify_backup(self):
+        write(self.settings, b"{}")
+        index = self.apps / "xpui/index.html"
+        write(index, b"<body>original</body>")
+        with self.assertRaisesRegex(Error, "--refresh"):
+            self.cli("backup", "spotifast", "--refresh")
+        self.assertFalse(self.store.root.exists())
+        self.cli("backup", "spotifast")
+        self.assertTrue(clients.record(self.store, "spotifast", self.fast).is_file())
+        for target in ("spotify", "both"):
+            updated = f"<body>{target}</body>".encode()
+            write(index, updated)
+            self.cli("backup", target, "--refresh")
+            record = read_json(clients.record(self.store, "spotify", index))
+            self.assertEqual(self.store.get(record["original"]), updated)
+
+    def test_scheme_requires_theme_selection(self):
+        for scheme in ("Night", ""):
+            with self.subTest(scheme=scheme), self.assertRaisesRegex(Error, "--scheme"):
+                self.cli("theme", "--scheme", scheme)
+        self.assertFalse(self.store.path.exists())
+        write(self.path / "Ocean/color.ini", b"[Day]\nmain=abc\n[Night]\nmain=123")
+        self.cli("install", str(self.path / "Ocean"))
+        self.cli("theme", "ocean", "--scheme", "Night")
+        self.assertIn("Selected: ocean Night", self.cli("theme"))
+
     def test_stage_integrity(self):
         key = self.local().save(self.store)
         self.assertFalse(self.store.read()["items"][key]["enabled"])
@@ -258,6 +313,25 @@ class Project(unittest.TestCase):
                 self.assertIsNone(archive.testzip())
             with self.assertRaises(Error):
                 develop.create(kind, root)
+
+    def test_project_requires_unique_names_per_kind(self):
+        root = self.path / "clock"
+        manifest = root / "manifest.json"
+        write(root / "clock.js", b"void 0")
+        write(root / "color.ini", b"[Day]\nmain=123")
+        extension = {"name": "Clock", "main": "clock.js"}
+        theme = {"name": "Clock", "schemes": "color.ini"}
+        archive = self.path / "clock.zip"
+        for entry in (extension, theme):
+            write(manifest, encode([entry, {**entry, "name": "clock"}]))
+            for cmd in ("check", "pack"):
+                with self.subTest(entry=entry, cmd=cmd), self.assertRaisesRegex(Error, "Duplicate"):
+                    self.cli(cmd, str(root))
+                self.assertFalse(archive.exists())
+        write(manifest, encode([extension, theme]))
+        self.cli("pack", str(root))
+        with ZipFile(archive) as package:
+            self.assertEqual(set(package.namelist()), {"manifest.json", "clock.js", "color.ini"})
 
     def test_spicetify_import(self):
         root = self.path / "spicetify"

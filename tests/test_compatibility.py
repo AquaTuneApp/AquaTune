@@ -44,6 +44,40 @@ class Compatibility(unittest.TestCase):
             clients.desktop(self.store, args)
         self.assertFalse(signal.exists())
 
+    def test_open_owns_signal_until_timeout_or_acknowledgment(self):
+        args = SimpleNamespace(spotifast_bin="spotifast", spotifast_config=self.root / "first")
+        other = SimpleNamespace(spotifast_bin="spotifast", spotifast_config=None)
+        signal = self.root / "open-marketplace"
+
+        def overlap(*command, **kwargs):
+            for retry in (args, other):
+                with patch("subprocess.run") as launch, self.assertRaisesRegex(Error, "active"):
+                    clients.desktop(self.store, retry)
+                launch.assert_not_called()
+                self.assertEqual(signal.read_text(), str(args.spotifast_config))
+            return SimpleNamespace(returncode=0)
+
+        with (
+            patch("subprocess.run", side_effect=overlap),
+            patch("aquatune.clients.time.sleep"),
+            self.assertRaisesRegex(Error, "did not open this profile"),
+        ):
+            clients.desktop(self.store, args)
+        self.assertFalse(signal.exists())
+
+        def start(*command, **kwargs):
+            self.assertEqual(signal.read_bytes(), b"")
+            signal.unlink()
+            with self.assertRaisesRegex(Error, "active"):
+                clients.desktop(self.store, args)
+
+        with (
+            patch("subprocess.run", return_value=SimpleNamespace(returncode=1)),
+            patch("subprocess.Popen", side_effect=start),
+        ):
+            clients.desktop(self.store, other)
+        self.assertFalse(signal.exists())
+
     def test_review_same_bytes_two_sources(self):
         tickets = []
         for name in ["first.js", "second.js"]:
@@ -143,6 +177,10 @@ class Compatibility(unittest.TestCase):
         )
         self.assertEqual(runtime.ctx.eval("Spicetify.Player.data.position_as_of_timestamp"), 112500)
         self.assertEqual(runtime.ctx.eval("Spicetify.Player.formatTime(225000)"), "03:45")
+        self.assertEqual(
+            runtime.step(state, result["controls"][0])["commands"],
+            [{"action": "play-uri", "value": "spotify:track:abc"}],
+        )
         self.assertEqual(
             runtime.step(state, result["controls"][1])["commands"], [{"action": "seek-to", "value": 113}]
         )

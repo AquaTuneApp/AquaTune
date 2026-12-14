@@ -20,11 +20,9 @@ if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or -not [Enviro
     throw 'This package requires 64-bit Windows.'
 }
 Write-Host 'Installing AquaTune with the built-in Marketplace for this user...'
+$AddedPath = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\AquaTune', 'AddedPath', $null)
 $Setup = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
-if ($Setup.ExitCode -eq 3) {
-    throw 'AquaTune is installed, but Spotify activation failed. Run aquatune setup for details.'
-}
-if ($Setup.ExitCode -ne 0) {
+if ($Setup.ExitCode -notin 0, 3) {
     throw "AquaTune setup exited with code $($Setup.ExitCode). Close the player and retry."
 }
 $Root = Join-Path $env:LOCALAPPDATA 'Programs\AquaTune'
@@ -33,7 +31,15 @@ $Cli = Join-Path $Root 'aquatune.exe'
 if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) {
     throw "The installer did not create $Cli"
 }
+if ($AddedPath -eq $Root) {
+    $env:Path = ($env:Path -split ';' | Where-Object {
+        [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).Replace('/', '\').TrimEnd('\') -ne $Root
+    }) -join ';'
+}
 if (($env:Path -split ';') -notcontains $Bin) { $env:Path = "$Bin;$env:Path" }
+if ($Setup.ExitCode -eq 3) {
+    throw 'AquaTune is installed, but Spotify activation failed. Run aquatune setup for details.'
+}
 & $Cli status
 if ($LASTEXITCODE -ne 0) { throw 'AquaTune could not read the installed profile.' }
 Write-Host 'Launch Spotifast from Start > AquaTune. In Spotify Desktop, look for Marketplace beside Home.'

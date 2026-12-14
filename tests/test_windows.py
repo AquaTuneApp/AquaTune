@@ -9,12 +9,15 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from aquatune import clients, engine, market, native, windows
 from aquatune.core import Error, Store, encode, write
+
+BAD_KEYS = ({}, {"secret": []}, {"secret": "b" * 64})
 
 
 class WindowsIntegration(unittest.TestCase):
@@ -131,19 +134,18 @@ class WindowsIntegration(unittest.TestCase):
         for port in ("123", 0, -1, 65536, True):
             write(endpoint, encode({"port": port, "secret": "a" * 64}))
             self.assertEqual(engine.runtime_query(self.store), {})
-        for data in (b"[]", b"{}", b'{"secret":[]}', b'{"secret":"incorrect"}'):
+        for data in (b"[]", b"{}"):
             with self.assertRaises(ValueError):
                 engine._request(data, "a" * 64)
+        request = {"deadline": time.monotonic() + 10, "key": "ok", "control": "press"}
+        for fields in BAD_KEYS:
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                engine._request(encode({**request, **fields}), "a" * 64)
+        valid = {**request, "secret": "a" * 64}
+        self.assertEqual(engine._request(encode(valid), "a" * 64), valid)
 
-    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
-    def test_engine_keeps_healthy_controls_after_load_and_command_errors(self):
-        broken = market.collect(market.direct("bad.js"), "octo/bad", None, lambda _: b"void 0")
-        broken.save(self.store, enable=True)
-        (self.store.root / "files" / broken.meta["files"]["main"]).write_bytes(b"damaged")
-        script = b'new Spicetify.Playbar.Button("Next","play",()=>Spicetify.Player.next());'
-        market.collect(market.direct("ok.js"), "octo/ok", None, lambda _: script).save(
-            self.store, enable=True
-        )
+    @contextmanager
+    def running_engine(self):
         ready = threading.Event()
         alive = threading.Event()
         alive.set()
@@ -161,14 +163,33 @@ class WindowsIntegration(unittest.TestCase):
         )
         self._enter(patch.object(engine, "write", side_effect=publish))
         self._enter(patch.object(engine.Player, "read", return_value={}))
-        control = self._enter(
-            patch.object(engine.Player, "control", side_effect=[Error("temporarily offline"), None])
-        )
         args = SimpleNamespace(spotifast_bin="spotifast")
         thread = threading.Thread(target=engine.run, args=(self.store, args), daemon=True)
         thread.start()
         try:
             self.assertTrue(ready.wait(3))
+            yield args
+        finally:
+            alive.clear()
+            thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse((self.store.root / "engine.json").exists())
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_engine_keeps_healthy_controls_after_load_and_command_errors(self):
+        broken = market.collect(market.direct("bad.js"), "octo/bad", None, lambda _: b"void 0")
+        broken.save(self.store, enable=True)
+        (self.store.root / "files" / broken.meta["files"]["main"]).write_bytes(b"damaged")
+        script = b'new Spicetify.Playbar.Button("Next","play",()=>Spicetify.Player.next());'
+        market.collect(market.direct("ok.js"), "octo/ok", None, lambda _: script).save(
+            self.store, enable=True
+        )
+        with (
+            patch.object(
+                engine.Player, "control", side_effect=[Error("temporarily offline"), None]
+            ) as control,
+            self.running_engine() as args,
+        ):
             rows = native.installed(self.store)["rows"]
             self.assertIn("Reinstall", rows[0]["detail"])
             action = next(a for a in rows[1]["actions"] if a["label"] == "Next")
@@ -179,44 +200,71 @@ class WindowsIntegration(unittest.TestCase):
             self.assertNotIn("offline", second["detail"])
             self.assertEqual(control.call_count, 2)
             self.assertEqual(control.call_args.args, ("next", None))
+            self.assertGreater(control.call_args.kwargs["deadline"], time.monotonic())
             self.assertLessEqual(
                 control.call_args.kwargs["deadline"], time.monotonic() + engine.QUERY_TIMEOUT
             )
-        finally:
-            alive.clear()
-            thread.join(2)
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_engine_timeout_preserves_retained_controls_on_theme_change(self):
+        for label in ("First", "Last"):
+            script = f"""new Spicetify.Playbar.Button("{label}", "play", () => {{
+                if (Spicetify.Config.current_theme !== "paper") return;
+                Spicetify.Player.next();
+                Spicetify.Player.pause();
+            }});""".encode()
+            market.collect(market.direct(label + ".js"), label, None, lambda _: script).save(
+                self.store, enable=True
+            )
+
+        now = time.monotonic()
+
+        def exhaust(action, value, *, deadline):
+            nonlocal now
+            now = deadline
+
+        with (
+            patch.object(engine, "time", SimpleNamespace(monotonic=lambda: now)),
+            patch.object(engine.Player, "control", side_effect=exhaust) as control,
+            self.running_engine() as args,
+        ):
+            rows = native.installed(self.store)["rows"]
+            first, last = [next(a for a in row["actions"] if a["op"] == "control") for row in rows[:2]]
+            with self.store.edit() as profile:
+                profile["theme"] = "paper"
+            page = native.page(self.store, args, first)
+            self.assertIn("timed out", page["title"])
+            self.assertIn(last, page["rows"][1]["actions"])
+            self.assertEqual(control.call_count, 1)
+            self.assertEqual(control.call_args.args, ("next", None))
+            control.side_effect = None
+            self.assertNotIn("timed out", native.page(self.store, args, last)["title"])
+            self.assertEqual(control.call_count, 3)
 
     def test_loopback_query_and_parent_exit(self):
-        parent = self.base / "spotifast.exe"
-        ready = threading.Event()
-        running = threading.Event()
-        running.set()
+        market.collect(market.direct("ok.js"), "octo/ok", None, lambda _: b"void 0").save(
+            self.store, enable=True
+        )
 
-        def image(_):
-            return parent if running.is_set() else None
+        def step(state, control):
+            return {"commands": [{"action": "next"}] if control == "press" else []}
 
-        def publish(path, data):
-            write(path, data)
-            ready.set()
-
-        args = SimpleNamespace(spotifast_bin="spotifast")
         with (
-            patch.object(clients, "process_image", side_effect=image),
-            patch.object(engine, "write", side_effect=publish),
+            patch.object(engine, "Extension") as extension,
+            patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="")) as player,
+            self.running_engine(),
         ):
-            thread = threading.Thread(target=engine.run, args=(self.store, args), daemon=True)
-            thread.start()
-            try:
-                self.assertTrue(ready.wait(3))
-                family, address, _ = engine._endpoint(self.store.root)
-                self.assertEqual((family, address[0]), (socket.AF_INET, "127.0.0.1"))
-                with socket.create_connection(address, timeout=2) as conn:
-                    conn.sendall(b'{"secret":"wrong"}')
+            extension.return_value.step.side_effect = step
+            family, address, _ = engine._endpoint(self.store.root)
+            self.assertEqual((family, address[0]), (socket.AF_INET, "127.0.0.1"))
+            for fields in BAD_KEYS:
+                with self.subTest(fields=fields), socket.create_connection(address, timeout=2) as conn:
+                    request = {"deadline": time.monotonic() + 10, "key": "ok", "control": "press"}
+                    conn.sendall(encode({**request, **fields}))
                     conn.shutdown(socket.SHUT_WR)
                     self.assertEqual(conn.recv(128), b"")
-                self.assertEqual(engine.runtime_query(self.store), {"running": True, "items": {}})
-            finally:
-                running.clear()
-                thread.join(2)
-            self.assertFalse(thread.is_alive())
-            self.assertFalse((self.store.root / "engine.json").exists())
+                player.assert_not_called()
+            result = engine.runtime_query(self.store, "ok", "press")
+            self.assertEqual(result, {"running": True, "items": {"ok": {}}})
+            self.assertEqual(player.call_count, 1)
+            self.assertEqual(player.call_args.args, ([str(self.base / "spotifast.exe"), "next"],))

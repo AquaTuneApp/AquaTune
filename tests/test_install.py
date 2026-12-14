@@ -157,10 +157,15 @@ from pathlib import Path
 sys.argv = sys.argv[2:]
 replace = os.replace
 def fail(src, dst):
-    if str(dst) == (Path.home() / "fault").read_text():
-        (Path.home() / "fault").write_text("")
+    fault = Path.home() / "fault"
+    path = fault.read_text()
+    if str(dst) == path:
+        fault.write_text("")
         raise PermissionError(dst)
     replace(src, dst)
+    if str(src) == path:
+        fault.write_text("")
+        raise KeyboardInterrupt
 os.replace = fail
 exec(sys.stdin.read())
 """)
@@ -180,6 +185,15 @@ exec(sys.stdin.read())
         self.assertNotEqual(self.offline("two").returncode, 0)
         self.assertEqual(receipt.read_bytes(), original)
         self.assertEqual(subprocess.check_output([app / "spotifast"]), b"one\n")
+        for target in (app / "aquatune", app / "spotifast", receipt):
+            with self.subTest(interrupt_after_move=target):
+                fault.write_text(str(target))
+                result = self.offline("two")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"KeyboardInterrupt", result.stderr)
+                self.assertEqual(receipt.read_bytes(), original)
+                self.assertEqual(subprocess.check_output([app / "spotifast"]), b"one\n")
+                self.assertEqual(subprocess.check_output([prefix / "bin/aquatune"]), b"")
         shim.unlink()
         self.assertEqual(self.offline("two").returncode, 0)
 

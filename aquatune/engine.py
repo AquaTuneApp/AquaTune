@@ -192,7 +192,7 @@ def run(store, args):
                     contexts = {
                         k: v for k, v in contexts.items() if hashes.get(k) == active_hashes.get(k)
                     }
-                    report = {}
+                    report = {k: report[k] for k in contexts if k in report}
                     active_hashes = hashes
                     for key in hashes:
                         try:
@@ -215,14 +215,14 @@ def run(store, args):
                 if contexts and state is None:
                     state = player.read(deadline=deadline)
                 for key, plugin in list(contexts.items()):
+                    if time.monotonic() >= deadline:
+                        break
                     try:
                         control = request.get("control") if request.get("key") == key else None
-                        if time.monotonic() >= deadline:
-                            if control is not None:
-                                report.setdefault(key, {})["note"] = "Spotifast request timed out"
-                            continue
                         result = plugin.step(state, control)
                         for cmd in result.pop("commands", []):
+                            if time.monotonic() >= deadline:
+                                break
                             try:
                                 player.control(cmd["action"], cmd.get("value"), deadline=deadline)
                             except Error as exc:
@@ -233,8 +233,11 @@ def run(store, args):
                         del contexts[key]
                 if conn:
                     with conn:
+                        reply = {"running": True, "items": report}
+                        if time.monotonic() >= deadline:
+                            reply["timed_out"] = True
                         try:
-                            conn.sendall(encode({"running": True, "items": report}))
+                            conn.sendall(encode(reply))
                         except OSError:
                             pass
         finally:

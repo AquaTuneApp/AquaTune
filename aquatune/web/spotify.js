@@ -85,10 +85,15 @@
       };
     }
   };
+  const homeCandidates = [
+    '[data-testid="home-button"]', '[data-testid="home-link"]', '[data-testid="global-nav-bar-home-button"]',
+    'a[href="/"]', 'button[aria-label="Home"]', 'button[aria-label="Главная"]',
+    'button[aria-label="Početna"]', 'button[aria-label="Почетна"]'
+  ].join(",");
   window.addEventListener("popstate", e => e.state?.[marker] ? open("store", true, e.state[marker]) : leave(false));
   document.addEventListener("click", e => {
     if (!page || dock.contains(e.target) || page.contains(e.target)) return;
-    if (e.target.closest('a[href^="/"], [data-testid="home-button"], [data-testid="global-nav-bar-home-button"], [data-testid="search-input"], input[role="searchbox"], button[aria-label="Home"], button[aria-label="Главная"]')) leave();
+    if (e.target.closest(homeCandidates + ',a[href^="/"], [data-testid="search-input"], input[role="searchbox"]')) leave();
   }, true);
   window.addEventListener("message", e => {
     if (frame && e.source === frame.contentWindow && e.origin === location.origin && e.data?.type === "aquatune-leave") leave();
@@ -97,11 +102,6 @@
   catalog.setAttribute("aria-pressed","false");
   dock.append(catalog);
   document.body.append(dock);
-  const homeCandidates = [
-    '[data-testid="home-button"]', '[data-testid="home-link"]', '[data-testid="global-nav-bar-home-button"]',
-    'a[href="/"]', 'button[aria-label="Home"]', 'button[aria-label="Главная"]',
-    'button[aria-label="Početna"]', 'button[aria-label="Почетна"]'
-  ].join(",");
   function place() {
     syncControls();
     if (page && (!page.isConnected || !history.state?.[marker])) leave();

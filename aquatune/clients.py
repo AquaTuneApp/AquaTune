@@ -39,34 +39,37 @@ def desktop(store, args):
 
     signal = store.root / "open-marketplace"
     env = player_environment(store, args)
-    write(signal, env["AQUATUNE_SPOTIFAST_CONFIG"].encode())
-    try:
-        if subprocess.run(
-            [args.spotifast_bin, "show"],
-            env=env,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=4,
-            check=False,
-        ).returncode:
-            subprocess.Popen(
-                [args.spotifast_bin],
+    with store.lock(".open-marketplace.lock"):
+        write(signal, env["AQUATUNE_SPOTIFAST_CONFIG"].encode())
+        try:
+            if subprocess.run(
+                [args.spotifast_bin, "show"],
                 env=env,
-                start_new_session=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=4,
+                check=False,
+            ).returncode:
+                subprocess.Popen(
+                    [args.spotifast_bin],
+                    env=env,
+                    start_new_session=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            for _ in range(80):
+                if not signal.exists():
+                    return
+                time.sleep(0.1)
+            raise Error(
+                "Spotifast did not open this profile. Quit it and try again with the same settings."
             )
-        for _ in range(80):
-            if not signal.exists():
-                return
-            time.sleep(0.1)
-        raise Error("Spotifast did not open this profile. Quit it and try again with the same settings.")
-    except (OSError, subprocess.TimeoutExpired):
-        raise Error(
-            "Open Spotify and choose Marketplace, or install the AquaTune Spotifast adapter."
-        ) from None
-    finally:
-        signal.unlink(missing_ok=True)
+        except (OSError, subprocess.TimeoutExpired):
+            raise Error(
+                "Open Spotify and choose Marketplace, or install the AquaTune Spotifast adapter."
+            ) from None
+        finally:
+            signal.unlink(missing_ok=True)
 
 
 def process_image(pid):
@@ -286,7 +289,7 @@ def insert(html, files):
     tags = [MARKER]
     for name in files:
         if name == "aquatune.js":
-            tags.append(f'<script defer src="/{name}"></script>'.encode())
+            tags.append(f'<script defer charset="utf-8" src="/{name}"></script>'.encode())
     return html[: tail.start()] + b"\n".join(tags) + html[tail.start() :]
 
 

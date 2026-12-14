@@ -128,7 +128,7 @@ def local(root, path):
     return target.read_bytes()
 
 
-def parse(data):
+def parse(data, kind=None):
     try:
         entries = json.loads(data.decode("utf-8-sig"))
     except ValueError:
@@ -142,27 +142,25 @@ def parse(data):
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
             continue
         if "schemes" in entry:
-            kind = "theme"
+            entry_kind = "theme"
         elif str(entry.get("main", "")).lower().endswith((".js", ".mjs")):
-            kind = "extension"
+            entry_kind = "extension"
         else:
             continue
-        valid.append({**entry, "kind": kind})
+        if kind is None or entry_kind == kind:
+            valid.append({**entry, "kind": entry_kind})
     if not valid:
+        if kind is not None:
+            raise Error(f"No {kind} found in manifest.json")
         raise Error("No extension or color.ini theme found in manifest.json")
+    if len({(entry["kind"], entry["name"].casefold()) for entry in valid}) != len(valid):
+        raise Error("Duplicate package names in manifest.json")
     return valid
 
 
 def listing(repo, ref=None, kind=None):
     sha = pin(repo, "HEAD" if ref is None else ref)
-    entries = parse(raw(repo, sha, "manifest.json"))
-    if kind is not None:
-        entries = [entry for entry in entries if entry["kind"] == kind]
-        if not entries:
-            raise Error(f"No {kind} found in manifest.json")
-        if len({entry["name"].casefold() for entry in entries}) != len(entries):
-            raise Error("Duplicate package names in manifest.json")
-    return sha, entries
+    return sha, parse(raw(repo, sha, "manifest.json"), kind)
 
 
 def choose(entries, name):

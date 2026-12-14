@@ -114,10 +114,11 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
     get onClick() { return this._onClick; }
     set onClick(fn) {
       this._onClick = fn;
-      this.element.onclick = e => {
-        if (read) update(read());
-        this.onClick?.(this, e);
-      };
+      this.element.onclick = e => this.invoke(this, e);
+    }
+    invoke(...args) {
+      if (read) update(read());
+      this.onClick?.(...args);
     }
     set name(value) { this.element.textContent = value; this.element.title = value; }
     get name() { return this.element.textContent; }
@@ -343,13 +344,15 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
     URI["is" + kind] = u => parseURI(u)?.type === kind.toLowerCase();
   }
   const context = new Set();
-  let selected = [];
+  let selection;
+  const contextUris = () => selection?.uris ?? (state.uri ? [state.uri] : []);
   class ContextItem extends Item {
     constructor(name, click, shouldAdd = () => true, icon, disabled = false) {
-      super(name, false, () => click(selected, undefined, undefined), icon);
+      super(name, false, click, icon);
       this.disabled = disabled;
       this.shouldAdd = shouldAdd;
     }
+    invoke() { super.invoke(contextUris(), undefined, undefined); }
     register() { context.add(this); renderContext(); return this; }
     deregister() { context.delete(this); this.element.remove(); }
   }
@@ -361,8 +364,9 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
     register() { context.add(this); renderContext(); return this; }
     deregister() { context.delete(this); this.element.remove(); }
   }
-  function renderContext(uris = state.uri ? [state.uri] : [], target = root) {
-    selected = uris;
+  function renderContext() {
+    const uris = contextUris();
+    const target = selection?.target ?? root;
     for (const item of context) {
       item.element.remove();
       try {
@@ -370,14 +374,25 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
       } catch (error) { report(error); }
     }
   }
-  Player.addEventListener("songchange", () => renderContext());
+  Player.addEventListener("songchange", () => { if (!selection) renderContext(); });
   document.addEventListener("contextmenu", event => {
     const anchor = event.target?.closest?.("a[href], [data-uri]");
     const uri = parseURI(anchor?.dataset.uri || anchor?.href);
-    if (!uri || !context.size) return;
-    setTimeout(() => renderContext([uri.toURI()], document.querySelector('[role="menu"]') || root), 0);
+    if (!uri || !context.size) return dismissContext();
+    setTimeout(() => {
+      selection = {uris:[uri.toURI()], target:document.querySelector('[role="menu"]') || root};
+      renderContext();
+    }, 0);
   });
-  document.addEventListener("click", () => { if (context.size) renderContext(); });
+  function dismissContext() {
+    if (!selection) return;
+    selection = undefined;
+    renderContext();
+  }
+  document.addEventListener("click", e => {
+    if (!selection?.target.contains(e.target?.closest?.("summary"))) dismissContext();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") dismissContext(); });
   const LocalStorage = {get: k => storage.getItem(k), set: (k, v) => storage.setItem(k, v),
     remove: k => storage.removeItem(k)};
   window.Spicetify = {Tippy, TippyProps:{...Tippy.defaultProps}, Player, LocalStorage, showNotification, PopupModal, URI, Mousetrap,

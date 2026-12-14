@@ -114,20 +114,25 @@ class Store:
         return read_json(self.path, {"items": {}, "theme": "lagoon", "scheme": None})
 
     @contextmanager
-    def edit(self, changes=None):
+    def lock(self, name):
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        lock = self.root / ".lock"
+        lock = self.root / name
         try:
             lock.mkdir()
         except FileExistsError:
             raise Error(f"Another operation is active. If interrupted, remove empty {lock}") from None
         try:
+            yield
+        finally:
+            lock.rmdir()
+
+    @contextmanager
+    def edit(self, changes=None):
+        with self.lock(".lock"):
             profile = self.read()
             yield profile
             with replace_files({**(changes or {}), self.path: encode(profile)}):
                 pass
-        finally:
-            lock.rmdir()
 
     def put(self, data):
         key = digest(data)
