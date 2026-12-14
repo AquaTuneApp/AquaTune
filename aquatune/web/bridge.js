@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Small, host-neutral surface for classic Spicetify extensions.
-window.AquaTuneBridge = function ({send, read, dispatch, root, storage, initial = {}, config = {},
+window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, initial = {}, config = {},
   client = "spotify", mode = "web", pages, mount, overlayRoot = root, onError}) {
   if (window.Spicetify || window.AquaTune) throw Error("Another customization runtime is active");
   let state = {};
+  let sent = false;
+  const send = (...args) => {
+    sent = true;
+    return control(...args);
+  };
   const listeners = Object.create(null);
   const element = (tag, text) => {
     const node = document.createElement(tag);
@@ -85,6 +90,7 @@ window.AquaTuneBridge = function ({send, read, dispatch, root, storage, initial 
   function update(next) {
     const old = state;
     state = next;
+    sent = false;
     const {title, artist, album, duration, position, art, uri, playing, saved} = state;
     const metadata = {title, artist_name: artist, album_title: album, image_url: art,
       duration: String(duration || 0), "collection.in_collection": String(!!saved)};
@@ -100,12 +106,17 @@ window.AquaTuneBridge = function ({send, read, dispatch, root, storage, initial 
     if (playing !== old.playing) emit("onplaypause", Player.data);
     if (position !== old.position) emit("onprogress", position);
     if (state.volume !== old.volume) emit("onvolumechange", state.volume);
+    return sent;
   }
 
+  function refresh() {
+    if (!read || !update(read())) return true;
+    showNotification("Playback changed. Choose an action again.", true);
+    return false;
+  }
   function invoke(action) {
     if (dispatch) return dispatch(action);
-    if (read) update(read());
-    action();
+    if (refresh()) action();
   }
   class Item {
     constructor(name, active, click, icon) {
@@ -309,9 +320,7 @@ window.AquaTuneBridge = function ({send, read, dispatch, root, storage, initial 
       event.metaKey && "meta", event.key === " " ? "space" : event.key.replace(/^Arrow/, "")].filter(Boolean);
     const combo = normalize(keys.join("+"));
     if (!bindings.has(combo)) return;
-    invoke(() => {
-      if (bindings.get(combo)?.(event, combo) === false) event.preventDefault();
-    });
+    if (!refresh() || bindings.get(combo)?.(event, combo) === false) event.preventDefault();
   }
   document.addEventListener("keydown", onKey);
 
@@ -350,34 +359,51 @@ window.AquaTuneBridge = function ({send, read, dispatch, root, storage, initial 
   }
   const context = new Set();
   let selection;
-  const contextUris = () => selection?.uris ?? (state.uri ? [state.uri] : []);
+  const contextUris = explicit => explicit ?? (state.uri ? [state.uri] : []);
   class ContextItem extends Item {
     constructor(name, click, shouldAdd = () => true, icon, disabled = false) {
       super(name, false, click, icon);
       this.disabled = disabled;
       this.shouldAdd = shouldAdd;
     }
-    invoke() { super.invoke(contextUris(), undefined, undefined); }
+    invoke() {
+      const explicit = selection?.uris;
+      invoke(() => {
+        const uris = contextUris(explicit);
+        if (uris.length && (explicit || this.element.isConnected !== false))
+          this.onClick?.(uris, undefined, undefined);
+      });
+    }
     register() { context.add(this); renderContext(); return this; }
     deregister() { context.delete(this); this.element.remove(); }
   }
   class ContextGroup extends SubMenu {
     constructor(name, items, shouldAdd = () => true) {
-      super(name, items);
+      super(name);
+      this.items = new Set(items);
       this.shouldAdd = shouldAdd;
     }
+    addItem(item) { this.items.add(item); renderContext(); }
+    removeItem(item) { super.removeItem(item); renderContext(); }
     register() { context.add(this); renderContext(); return this; }
     deregister() { context.delete(this); this.element.remove(); }
   }
   function renderContext() {
-    const uris = contextUris();
-    const target = selection?.target ?? root;
-    for (const item of context) {
+    const uris = contextUris(selection?.uris);
+    function render(item, target) {
       item.element.remove();
       try {
-        if (uris.length && item.shouldAdd?.(uris, undefined, undefined) !== false) target.append(item.element);
+        if (!uris.length || item.shouldAdd?.(uris, undefined, undefined) === false) return;
+        if (item instanceof ContextGroup) {
+          let visible = false;
+          for (const child of item.items) if (render(child, item.element)) visible = true;
+          if (!visible) return;
+        }
+        target.append(item.element);
+        return true;
       } catch (error) { report(error); }
     }
+    for (const item of context) render(item, selection?.target ?? root);
   }
   Player.addEventListener("songchange", () => { if (!selection) renderContext(); });
   document.addEventListener("contextmenu", event => {

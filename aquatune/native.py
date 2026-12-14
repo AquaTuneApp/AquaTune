@@ -74,7 +74,7 @@ def installed(store, title="Installed", runtime=None):
             *(button(k.title(), "theme", id=k) for k in themes.BUILTINS),
         )
     )
-    return {"title": title, "rows": rows}
+    return {"title": title, "rows": rows, "kind": "installed"}
 
 
 def page(store, args, data):
@@ -108,6 +108,7 @@ def page(store, args, data):
             "title": "Search results" if rows else "No matching repositories",
             "rows": rows,
             "grid": True,
+            "kind": kind,
         }
     if op == "listing":
         repo = data["repo"]
@@ -186,7 +187,7 @@ def page(store, args, data):
     if op == "install":
         ticket = data["ticket"]
         try:
-            key = market.finish(store, ticket, True, apply_theme=apply_theme)
+            key = market.finish(store, ticket, apply_theme=apply_theme)
         except clients.PlayerOpen:
             return {"title": "Apply theme after exit", "restart": True, "deferred": ticket}
         return {"title": key + " installed", "restart": True}

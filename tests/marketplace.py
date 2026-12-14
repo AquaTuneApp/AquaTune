@@ -52,6 +52,34 @@ def web_host_actions(browser):
     rewind.click()
     page.evaluate("updatePlayer({...first,title:'Second'}, {}, true)")
     assert page.evaluate("sent.splice(0)") == [{"action": "refresh"}, {"action": "seek-to", "value": 25}]
+    page.evaluate("""() => {
+        Spicetify.Keyboard.registerShortcut("Enter", () => {
+            Spicetify.Player.pause();
+            return false;
+        });
+        Spicetify.Player.addEventListener("onprogress", () => {
+            if (Spicetify.Player.getProgress() === 36000) Spicetify.Player.next();
+        });
+    }""")
+    page.locator("#play").press("Enter")
+    assert page.evaluate("sent.splice(0)") == [{"action": "pause"}]
+    rewind.click()
+    page.evaluate("updatePlayer({...first,position:36000}, {}, true)")
+    assert page.evaluate("sent.splice(0)") == [{"action": "refresh"}, {"action": "next"}]
+    assert "Choose an action again" in page.locator("#notice").inner_text()
+    page.evaluate("""() => {
+        const {ContextMenu, Player} = Spicetify;
+        const child = new ContextMenu.Item("Use current", uris => Player.playUri(uris[0]));
+        new ContextMenu.SubMenu("More", [child]).register();
+        updatePlayer({...first,uri:"spotify:track:first"}, {}, false);
+    }""")
+    page.locator("summary").click()
+    page.get_by_role("button", name="Use current").click()
+    page.evaluate("updatePlayer({...first,uri:'spotify:track:second'}, {}, true)")
+    assert page.evaluate("sent.splice(0)") == [
+        {"action": "refresh"},
+        {"action": "play-uri", "value": "spotify:track:second"},
+    ]
     page.evaluate("updatePlayer({connected:true,playing:false}, {}, false)")
     assert page.get_by_role("button", name="Select a track").is_visible()
     page.close()
@@ -66,13 +94,29 @@ def context_actions(page):
             '<a id="episode" href="/episode/podcast">Episode</a>' +
             '<span data-uri="spotify:track:outer"><a id="nested" href="/other">Nested</a></span>' +
             '<div role="menu"></div>');
-        const {ContextMenu, Player} = Spicetify;
+        const {ContextMenu, Player, URI} = Spicetify;
         const record = uris => window.selection = [uris, Player.data.item.uri];
         new ContextMenu.Item("Use track", record).register();
         const child = new ContextMenu.Item("Use grouped track", record);
-        new ContextMenu.SubMenu("More", [child]).register();
+        const only = new ContextMenu.Item("Track only", record, uris => URI.isTrack(uris[0]));
+        new ContextMenu.SubMenu("More", [child, only]).register();
     }""")
     page.wait_for_function("Spicetify.Player.data?.item.uri === 'spotify:track:playing'")
+    panel = page.locator("#aquatune-panel")
+    for action, path, expected in (
+        ("Use track", "/track/second", "spotify:track:second"),
+        ("Use grouped track", "/episode/third", "spotify:episode:third"),
+    ):
+        result = panel.get_by_text(action, exact=True).evaluate(
+            """(button, path) => {
+                document.querySelector('[data-testid=context-item-link]').href = path;
+                button.click();
+                return window.selection;
+            }""",
+            path,
+        )
+        assert result == [[expected], expected]
+    assert panel.get_by_text("Track only").count() == 0
     menu = page.get_by_role("menu")
     for selector, action, track, expected in (
         ("#explicit", "Use track", "next", "track:selected"),
@@ -83,6 +127,7 @@ def context_actions(page):
         page.locator(selector).dispatch_event("contextmenu")
         if action == "Use grouped track":
             menu.locator("summary").click()
+            assert menu.get_by_text("Track only").count() == 0
             page.locator("[data-testid=context-item-link]").evaluate("a => a.href = '/track/polled'")
             page.wait_for_function("Spicetify.Player.data.item.uri === 'spotify:track:polled'")
         result = menu.get_by_role("button", name=action).evaluate(
@@ -95,6 +140,7 @@ def context_actions(page):
         )
         assert result == [["spotify:" + expected], "spotify:track:" + track]
         assert menu.get_by_role("button").count() == 0
+        assert panel.get_by_text("Track only").count() == 1
 
 
 def exercise(browser):
@@ -389,17 +435,17 @@ def exercise(browser):
         apply()
         page.reload()
         assert page.evaluate("[runs, Spicetify.Config.extensions]") == [1, ["Widgets"]]
-        local_id = page.evaluate("""async () => {
-            const p = await AquaTuneCatalog.request("profile",{});
-            return Object.keys(p.items).find(k => k.startsWith("local:") && p.items[k].name === "Widgets");
-        }""")
-        for key, op, runs in (
-            ("widgets", "disable", 1),
-            (local_id, "disable", 0),
-            ("widgets", "enable", 1),
-            (local_id, "remove", 1),
+        page.on("dialog", lambda dialog: dialog.accept())
+        for scope, action, runs in (
+            ("Shared profile", "Disable", 1),
+            ("Local to Spotify", "Disable", 0),
+            ("Shared profile", "Enable", 1),
+            ("Local to Spotify", "Remove", 1),
         ):
-            page.evaluate("([id, op]) => AquaTuneCatalog.request(op,{id})", [key, op])
+            frame.locator("[data-tab=library]").click()
+            copy = frame.locator('#packages .row:has(b:text-is("Widgets"))').filter(has_text=scope)
+            assert SHA in copy.inner_text()
+            copy.get_by_role("button", name=action).click()
             page.reload()
             assert page.evaluate("window.runs || 0") == runs
         frame.locator("[data-kind=extension]").click()

@@ -67,7 +67,7 @@ fn request(payload: &Value) -> Result<Value, String> {
     serde_json::from_slice(&output.stdout).map_err(|_| "Update your AquaTune CLI.".into())
 }
 
-fn load(ctx: egui::Context, shared: Shared, action: Value) {
+fn load(ctx: egui::Context, shared: Shared, mut action: Value) {
     let Ok(mut state) = shared.lock() else { return };
     state.generation += 1;
     if action["op"] == "back" {
@@ -75,8 +75,9 @@ fn load(ctx: egui::Context, shared: Shared, action: Value) {
             state.page = page;
             state.page_id = generation;
             state.pending = None;
+            return;
         }
-        return;
+        action = json!({"op":"search","kind":state.kind});
     }
     if matches!(
         action["op"].as_str(),
@@ -94,7 +95,13 @@ fn load(ctx: egui::Context, shared: Shared, action: Value) {
         if let Ok(mut state) = shared.lock()
             && state.generation == current
         {
-            if action["op"] == "search" && (page["listing"] == true || page["prompt"] == true) {
+            if page["kind"] == "installed" {
+                state.kind = "installed".to_owned();
+                state.back = None;
+            } else if action["op"] == "search"
+                && (page["listing"] == true || page["prompt"] == true)
+                && state.page["kind"] == action["kind"]
+            {
                 state.back = Some((state.page_id, state.page.clone()));
             }
             if action["op"] == "control" && page["error"] == true {
@@ -400,11 +407,10 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
                 return;
             }
             let (generation, body) = if prompt {
-                state
-                    .back
-                    .as_ref()
-                    .map(|(n, v)| (*n, v))
-                    .unwrap_or((state.page_id, &state.page))
+                let Some((n, v)) = state.back.as_ref() else {
+                    return;
+                };
+                (*n, v)
             } else {
                 (state.page_id, &state.page)
             };
@@ -431,7 +437,7 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
         }
     }
     if back && !action.as_ref().is_some_and(|a| a["op"] == "install") {
-        if state.back.is_some() {
+        if state.back.is_some() || prompt || state.page["listing"] == true {
             action = Some(json!({"op":"back"}));
         } else {
             close(&ctx);

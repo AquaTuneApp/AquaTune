@@ -14,7 +14,7 @@ from .player import Player, command
 def entry(store, key):
     profile = store.read()
     item = profile["items"].get(key)
-    if not item or item.get("kind") != "extension" or not item.get("enabled"):
+    if not runtime.extension_identity(item):
         raise Error("Enable the extension before opening it.")
     script = store.get(item["files"]["main"]).decode("utf-8-sig")
     return {**item, "content": {"main": script}}, themes.palette(store, profile)[0]
@@ -35,6 +35,7 @@ def bindings():
 
 def run(store, args):
     item, palette = entry(store, args.id)
+    approval = runtime.extension_identity(item)
     glib, gtk, webkit = bindings()
     gtk.init()
     player = Player(args.spotifast_bin)
@@ -59,6 +60,17 @@ def run(store, args):
     started = False
     refresh = False
 
+    def approved():
+        if args.owner and not Path(f"/proc/{args.owner}/exe").exists():
+            return False
+        return runtime.extension_identity(store.read()["items"].get(args.id)) == approval
+
+    def notify(message):
+        if not approved():
+            return
+        code = "document.getElementById('notice').textContent=" + json.dumps(message)
+        view.evaluate_javascript(code, -1, None, None, None, failed, None)
+
     def message(_, value):
         nonlocal refresh
         if view.get_uri() != base or not value.is_string():
@@ -74,7 +86,11 @@ def run(store, args):
                 return
             command(action, argument)
             commands.put_nowait((action, argument))
-        except (ValueError, KeyError, TypeError, Full, Error):
+        except Full:
+            notify("Player command queue is full. Try again.")
+        except Error as exc:
+            notify(str(exc))
+        except (ValueError, KeyError, TypeError):
             return
 
     def allow_document(_, decision, kind):
@@ -94,24 +110,20 @@ def run(store, args):
             ready = True
 
     def poll(for_action):
-        if args.owner and not Path(f"/proc/{args.owner}/exe").exists():
-            return None
-        profile = store.read()
-        current = profile["items"].get(args.id, {})
-        if (
-            not current.get("enabled")
-            or current.get("files") != item["files"]
-            or current.get("source") != item["source"]
-        ):
-            return None
         for _ in range(4):
             try:
-                player.control(*commands.get_nowait())
+                action = commands.get_nowait()
             except Empty:
                 break
-            except Error:
-                pass
-        return player.read(), runtime.config(profile), for_action
+            if not approved():
+                return None
+            try:
+                player.control(*action)
+            except Error as exc:
+                glib.idle_add(notify, str(exc))
+        if not approved():
+            return None
+        return player.read(), runtime.config(store.read()), for_action
 
     def failed(widget, result, _):
         try:
@@ -134,12 +146,14 @@ def run(store, args):
             return True
         result = pending.result()
         pending = None
-        if result is None:
+        if result is None or not approved():
             loop.quit()
             return False
-        state, config, _ = result
+        state, config, for_action = result
         if started:
-            code = "window.updatePlayer(..." + json.dumps(result) + ");"
+            if for_action and not state.get("error") and not commands.empty():
+                state = {"error": "Player commands pending. Choose an action again."}
+            code = "window.updatePlayer(..." + json.dumps([state, config, for_action]) + ");"
         elif state.get("error"):
             code = "document.getElementById('title').textContent=" + json.dumps(state["error"])
         else:

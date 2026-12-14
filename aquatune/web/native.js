@@ -76,15 +76,16 @@ function step(state,selection) {
     else timers.delete(id);
     t.fn(...t.args);
   }
-  let stale = false;
+  let stale;
   if (selection !== null) {
     const {actions} = collect();
     const selected = actions.find(action => action.id === selection);
-    if (selected) selected.click();
-    else stale = true;
+    if (!selected) stale = "Controls changed. Choose an action again.";
+    else if (output.length) stale = "Playback changed. Choose an action again.";
+    else selected.click();
   }
   const {actions, notes} = collect();
-  if (stale) notes.unshift("Controls changed. Choose an action again.");
+  if (stale) notes.unshift(stale);
   const result = {commands:output.splice(0,output.length).slice(0,8),labels:actions.map(a => a.label),
     controls:actions.map(a => a.id), note:notes.join(" · ").slice(0,320)};
   if (errors.length) result.errors = errors.splice(0);

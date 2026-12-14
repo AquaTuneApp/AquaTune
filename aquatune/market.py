@@ -128,7 +128,7 @@ def local(root, path):
     return target.read_bytes()
 
 
-def parse(data, kind=None):
+def parse(data, kind=None, *, strict=False):
     try:
         entries = json.loads(data.decode("utf-8-sig"))
     except ValueError:
@@ -149,6 +149,8 @@ def parse(data, kind=None):
             continue
         if kind is None or entry_kind == kind:
             valid.append({**entry, "kind": entry_kind})
+    if strict and len(valid) != len(entries):
+        raise Error("Every manifest entry needs a name and a JavaScript main or theme schemes file")
     if not valid:
         if kind is not None:
             raise Error(f"No {kind} found in manifest.json")
@@ -189,6 +191,11 @@ def scan(code):
     return notes
 
 
+def installed_id(name):
+    key = identifier(name)
+    return "custom-" + key if key in themes.BUILTINS else key
+
+
 @dataclass
 class Package:
     meta: dict
@@ -199,9 +206,7 @@ class Package:
             raise Error(
                 "--enable is for extensions only. Select an installed theme with aquatune theme."
             )
-        key = identifier(self.meta["name"])
-        if key in themes.BUILTINS:
-            key = "custom-" + key
+        key = installed_id(self.meta["name"])
         with store.edit() as profile:
             if key in profile["items"] and not replace:
                 raise Error(f"{key} already installed. Use --replace to re-install.")
@@ -371,21 +376,19 @@ def stage(store, package):
     return {"ticket": ticket, **package.meta}
 
 
-def finish(store, ticket, activate=False, *, apply_theme=None):
+def finish(store, ticket, *, apply_theme=None):
     changes = {}
     with store.edit(changes) as p:
         meta = p.get("downloads", {}).pop(ticket, None)
         if not meta:
             raise Error("Download unavailable. Download the package again.")
-        key = identifier(meta["name"])
-        if key in themes.BUILTINS:
-            key = "custom-" + key
+        key = installed_id(meta["name"])
         if key in p["items"]:
             raise Error(f"{key} is already installed")
         for sha in meta["files"].values():
             store.get(sha)
-        p["items"][key] = {**meta, "enabled": activate and meta["kind"] == "extension"}
-        if activate and meta["kind"] == "theme":
+        p["items"][key] = {**meta, "enabled": meta["kind"] == "extension"}
+        if meta["kind"] == "theme":
             p.update(theme=key, scheme=meta["schemes"][0])
             if apply_theme:
                 changes.update(apply_theme(p))

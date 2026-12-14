@@ -2,9 +2,10 @@
 import sys
 import tempfile
 import unittest
+from concurrent.futures import Future
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from aquatune import clients, engine, market, native, themes, webhost
 from aquatune.core import Error, Store
@@ -102,6 +103,80 @@ class Compatibility(unittest.TestCase):
                 rows = native.installed(self.store, runtime={})["rows"]
                 self.assertEqual("web" in [a["op"] for a in rows[0]["actions"]], platform == "linux")
 
+    def test_web_host_reports_command_failures_and_stops_on_revocation(self):
+        try:
+            import quickjs
+        except ImportError:
+            self.skipTest("quickjs-ng not installed")
+        pkg = market.collect(market.direct("clock.js"), "demo/clock", None, lambda _: b"void 0")
+        key = pkg.save(self.store, enable=True)
+        args = SimpleNamespace(id=key, owner=None, spotifast_bin="fixture")
+        glib, gtk, webkit = MagicMock(), MagicMock(), MagicMock()
+        manager = webkit.UserContentManager.new.return_value
+        view = webkit.WebView.return_value
+        signals = {}
+        manager.connect.side_effect = view.connect.side_effect = signals.__setitem__
+        glib.idle_add.side_effect = lambda fn, *args: fn(*args)
+        js = quickjs.Context()
+        js.eval("""
+            const notice = {}, document = {getElementById: id => id === 'notice' ? notice : null};
+            const window = {updatePlayer: state => window.position = state.position};
+        """)
+
+        def submit(fn, *args):
+            result = Future()
+            result.set_result(fn(*args))
+            return result
+
+        def start():
+            view.get_uri.return_value = view.load_html.call_args.args[1]
+            signals["load-changed"](view, webkit.LoadEvent.FINISHED)
+            return glib.timeout_add.call_args.args[1]
+
+        def exercise():
+            tick = start()
+            self.assertTrue(tick())
+            view.evaluate_javascript.side_effect = lambda code, *_: js.eval(code)
+            value = MagicMock()
+            value.to_string.return_value = '{"action":"seek-to","value":25}'
+            for _ in range(13):
+                signals["script-message-received::player"](manager, value)
+            self.assertIn("queue is full", js.eval("notice.textContent"))
+            player.control.side_effect = Error("Seek rejected")
+            self.assertTrue(tick())
+            self.assertEqual(js.eval("notice.textContent"), "Seek rejected")
+            self.assertEqual(js.eval("window.position"), 35000)
+            player.control.reset_mock()
+            player.control.side_effect = lambda *_: self.store.change(key, "disable")
+            self.assertFalse(tick())
+            player.control.assert_called_once_with("seek-to", 25)
+
+        def revoke_during_read():
+            self.store.change(key, "remove")
+            return {"position": 42000}
+
+        def open_revoked():
+            tick = start()
+            self.assertFalse(tick())
+
+        with (
+            patch.object(webhost, "bindings", return_value=(glib, gtk, webkit)),
+            patch.object(webhost, "ThreadPoolExecutor") as executor,
+            patch.object(webhost, "Player") as fixture,
+        ):
+            executor.return_value.submit.side_effect = submit
+            player = fixture.return_value
+            player.read.return_value = {"position": 35000}
+            loop = glib.MainLoop.return_value
+            loop.run.side_effect = exercise
+            webhost.run(self.store, args)
+            self.store.change(key, "enable")
+            view.evaluate_javascript.reset_mock()
+            player.read.side_effect = revoke_during_read
+            loop.run.side_effect = open_revoked
+            webhost.run(self.store, args)
+            view.evaluate_javascript.assert_not_called()
+
     def test_spicy_lyrics_does_not_claim_native_service_support(self):
         pkg = market.collect(
             {"kind": "extension", "name": "Spicy Lyrics", "main": "loader.mjs"},
@@ -187,3 +262,28 @@ class Compatibility(unittest.TestCase):
         runtime.ctx.eval('Spicetify.Keyboard._deregisterShortcut("ctrl+o")')
         self.assertEqual(runtime.step(state)["labels"], ["Play this"])
         self.assertEqual(runtime.step({})["labels"], [])
+
+    def test_native_context_filters_groups_and_children_on_track_changes(self):
+        code = """
+        const {ContextMenu, Player, URI} = Spicetify;
+        const child = new ContextMenu.Item("Track", uris => Player.playUri(uris[0]),
+            uris => URI.isTrack(uris[0]));
+        const group = new ContextMenu.SubMenu("More", [child], uris => !uris[0].endsWith(":hidden"));
+        group.register();
+        """
+        try:
+            plugin = engine.Extension(self.store, "x", code, {}, source="example/x")
+        except ImportError:
+            self.skipTest("quickjs-ng not installed")
+        state = {"title": "Track", "uri": "spotify:track:abc"}
+        first = plugin.step(state)
+        self.assertEqual(first["labels"], ["Track"])
+        changed = plugin.step({**state, "uri": "spotify:episode:abc"}, first["controls"][0])
+        self.assertEqual(changed["labels"], [])
+        self.assertEqual(changed["commands"], [])
+        self.assertEqual(plugin.step({**state, "uri": "spotify:track:hidden"})["labels"], [])
+        again = plugin.step(state)
+        self.assertEqual(
+            plugin.step(state, again["controls"][0])["commands"],
+            [{"action": "play-uri", "value": "spotify:track:abc"}],
+        )

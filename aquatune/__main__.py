@@ -248,7 +248,6 @@ def main():
                         market.finish(
                             store,
                             ticket,
-                            True,
                             apply_theme=lambda profile: clients.fast_changes(
                                 store, Path(config), profile
                             ),

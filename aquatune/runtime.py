@@ -2,9 +2,14 @@
 """Browser-side compatibility layer for Spotify and the native web extension host."""
 
 from . import __version__
-from .core import resource
+from .core import package_identity, resource
 
 LIBRARIES = ("react", "react-dom", "react-dom-server-legacy.browser")
+
+
+def extension_identity(item):
+    if item and item.get("kind") == "extension" and item.get("enabled"):
+        return package_identity(item), item.get("web"), item.get("module")
 
 
 def config(profile):

@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
       const code='Spicetify.Events.platformLoaded.on(()=>{window.readyChecked=Spicetify.ReactDOMServer.renderToStaticMarkup(Spicetify.ReactJSX.jsx("b",{children:"ok"}))});';
       const a=await req("inspect",{file:new File([code],"One.mjs")});
       const b=await req("inspect",{file:new File([code],"Two.mjs")});
-      await req("install",{ticket:a.ticket,activate:true});
+      await req("install",{ticket:a.ticket});
       const p=await req("profile",{});
       return [a.ticket!==b.ticket, Object.values(p.items)[0].name, p.downloads[b.ticket].name];
     }""")
@@ -181,6 +181,20 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
       button.click();
     }""")
     assert page.locator("footer input").input_value() == "0"
+    assert rewind.evaluate("""button => {
+        let skips = 0;
+        const next = document.createElement("button");
+        next.dataset.testid = "control-button-skip-forward";
+        next.onclick = () => skips++;
+        document.querySelector("footer").append(next);
+        const {Player} = Spicetify;
+        Player.addEventListener("onprogress", Player.next);
+        document.querySelector('[data-testid=playback-position]').textContent = '0:36';
+        button.click();
+        Player.removeEventListener("onprogress", Player.next);
+        next.remove();
+        return [skips, document.querySelector("footer input").value];
+    }""") == [1, "0"]
     page.evaluate("""() => {
       window.closedPages = 0;
       window.disposeTest = AquaTune.register({id:"page-test", setup({ui}) {

@@ -112,6 +112,14 @@ def runtime_query(store, key=None, control=None):
         return {}
 
 
+def version(path):
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_ino, info.st_mtime_ns
+
+
 def run(store, args):
     owner = os.getppid()
     root = store.root
@@ -129,8 +137,12 @@ def run(store, args):
     if client == "spotifast" and parent and parent.name.lower() == clients.fast_name():
         client = str(parent)
     player = Player(client)
-    active_hashes = {}
-    profile_time, contexts, report = None, {}, {}
+    active = {}
+    loaded, contexts, report = None, {}, {}
+
+    def approved(key):
+        return runtime.extension_identity(store.read()["items"].get(key)) == active[key]
+
     with socket.socket(socket.AF_INET if windows else socket.AF_UNIX) as server:
         if path.exists() and runtime_query(store).get("running"):
             return
@@ -174,30 +186,24 @@ def run(store, args):
                 deadline = time.monotonic() + QUERY_TIMEOUT
                 if conn:
                     deadline = min(deadline, request["deadline"])
-                current = store.path.stat().st_mtime_ns if store.path.exists() else 0
+                current = version(store.path), version(root / "files")
                 state = None
-                if current != profile_time:
+                if current != loaded:
                     profile = store.read()
                     config = runtime.config(profile)
-                    hashes = {
-                        k: (
-                            item.get("source"),
-                            item.get("files", {}).get("main"),
-                            item.get("web"),
-                            item.get("module"),
-                        )
+                    approved_items = {
+                        k: identity
                         for k, item in profile["items"].items()
-                        if item.get("enabled")
+                        if (identity := runtime.extension_identity(item))
                     }
-                    contexts = {
-                        k: v for k, v in contexts.items() if hashes.get(k) == active_hashes.get(k)
-                    }
+                    contexts = {k: v for k, v in contexts.items() if approved_items.get(k) == active[k]}
                     report = {k: report[k] for k in contexts if k in report}
-                    active_hashes = hashes
-                    for key in hashes:
+                    active = approved_items
+                    for key in active:
                         try:
                             if key in contexts:
-                                contexts[key].configure(config)
+                                if approved(key):
+                                    contexts[key].configure(config)
                                 continue
                             item = profile["items"][key]
                             if item.get("web") or item.get("module"):
@@ -206,7 +212,7 @@ def run(store, args):
                             script = store.get(item["files"]["main"]).decode("utf-8-sig")
                             if state is None:
                                 state = player.read(deadline=deadline)
-                            if state.get("error"):
+                            if state.get("error") or not approved(key):
                                 continue
                             contexts[key] = Extension(
                                 store, key, script, state, source=item["source"], config=config
@@ -215,17 +221,20 @@ def run(store, args):
                             contexts.pop(key, None)
                             report[key] = {"note": str(exc)[:240]}
                     if state is None or not state.get("error"):
-                        profile_time = current
+                        loaded = current
                 for key, plugin in list(contexts.items()):
                     if state is None and time.monotonic() < deadline:
                         state = player.read(deadline=deadline)
                     if state is None or state.get("error") or time.monotonic() >= deadline:
                         break
+                    if not approved(key):
+                        report.pop(key, None)
+                        continue
                     try:
                         control = request.get("control") if request.get("key") == key else None
                         result = plugin.step(state, control)
                         for cmd in result.pop("commands", []):
-                            if time.monotonic() >= deadline:
+                            if time.monotonic() >= deadline or not approved(key):
                                 break
                             state = None
                             try:

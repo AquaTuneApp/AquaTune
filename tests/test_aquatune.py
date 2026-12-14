@@ -314,12 +314,16 @@ class Project(unittest.TestCase):
             raw + "color.ini": b"[Ocean]\nmain=123",
         }
         with patch.object(market, "download", side_effect=resources.__getitem__):
-            result = native.page(
-                self.store, self.args, {"op": "search", "query": "octo/set", "kind": "theme"}
-            )
+            search = {"op": "search", "kind": "theme"}
+            with patch.object(market, "search", return_value=[]):
+                self.assertEqual(native.page(self.store, self.args, search)["kind"], "theme")
+            direct = {**search, "query": "octo/set"}
+            result = native.page(self.store, self.args, direct)
             self.assertTrue(result["prompt"])
             self.assertEqual(result["rows"][0]["name"], "Color")
             self.assertEqual(result["rows"][0]["actions"][1]["op"], "back")
+            market.remote("octo/set", kind="theme").save(self.store)
+            self.assertEqual(native.page(self.store, self.args, direct)["kind"], "installed")
             resources[raw + "manifest.json"] = encode([extension])
             with self.assertRaisesRegex(Error, "No theme"):
                 native.page(
@@ -363,8 +367,23 @@ class Project(unittest.TestCase):
         item = market.stage(self.store, self.local())
         (self.store.root / "files" / item["files"]["main"]).write_bytes(b"other")
         with self.assertRaises(Error):
-            market.finish(self.store, item["ticket"], True)
+            market.finish(self.store, item["ticket"])
         self.assertFalse(self.store.read()["items"])
+
+    def test_cli_and_confirmed_download_use_same_non_builtin_id(self):
+        script = self.path / "Lagoon.js"
+        write(script, b"void 0")
+        self.cli("install", str(script))
+        self.assertFalse(self.store.read()["items"]["custom-lagoon"]["enabled"])
+        meta = market.stage(self.store, market.install_source(str(script)))
+        with self.assertRaisesRegex(Error, "already installed"):
+            market.finish(self.store, meta["ticket"])
+        self.cli("remove", "custom-lagoon")
+        self.assertFalse(self.store.read()["items"])
+        self.assertEqual(market.finish(self.store, meta["ticket"]), "custom-lagoon")
+        profile = self.store.read()
+        self.assertTrue(profile["items"]["custom-lagoon"]["enabled"])
+        self.assertEqual(profile["theme"], "lagoon")
 
     def test_scaffolds_and_package(self):
         for kind in ("extension", "theme"):
@@ -397,6 +416,33 @@ class Project(unittest.TestCase):
         self.cli("pack", str(root))
         with ZipFile(archive) as package:
             self.assertEqual(set(package.namelist()), {"manifest.json", "clock.js", "color.ini"})
+
+    def test_project_rejects_malformed_siblings_before_packing(self):
+        root = self.path / "timers"
+        write(root / "clock.js", b"void 0")
+        write(root / "color.ini", b"[Day]\nmain=123")
+        clock = {"name": "Clock", "main": "clock.js"}
+        timer = {"name": "Timer", "main": "clock.js"}
+        theme = {"name": "Day", "schemes": "color.ini"}
+        for invalid in (
+            None,
+            {"main": "clock.js"},
+            {**timer, "name": "  "},
+            {"name": "Timer"},
+            {**timer, "main": "timer.jss"},
+            {**timer, "aquatune": {"api": 2}},
+            {**timer, "schemes": "color.ini"},
+            {**timer, "preview": False},
+            {**timer, "readme": "missing.md"},
+            {**theme, "schemes": None},
+            {**theme, "usercss": ""},
+            {**theme, "usercss": "missing.css"},
+        ):
+            write(root / "manifest.json", encode([clock, invalid]))
+            for cmd in ("check", "pack"):
+                with self.subTest(invalid=invalid, cmd=cmd), self.assertRaises(Error):
+                    self.cli(cmd, str(root))
+                self.assertFalse((self.path / "timers.zip").exists())
 
     def test_spicetify_import(self):
         root = self.path / "spicetify"
@@ -483,6 +529,7 @@ class Project(unittest.TestCase):
             directory.chmod(0o755)
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(share)
+        (share / "sibling").mkdir()
         (share / "redirect").symlink_to(apps.parent)
         for target in (apps / "xpui.spa", apps / "xpui/index.html"):
             if target.suffix == ".spa":
@@ -492,13 +539,22 @@ class Project(unittest.TestCase):
                 write(target, b"<body>Unpacked</body>")
                 target.parent.chmod(0o755)
             original = target.read_bytes()
-            with self.assertRaisesRegex(Error, "private"):
-                clients.setup(self.store, "redirect")
-            for source in ("spotify", "spotify/Apps", apps.parent):
+            for source in ("redirect", "sibling/../redirect", "redirect/../spotify"):
+                with self.subTest(source=source), self.assertRaisesRegex(Error, "private"):
+                    clients.setup(self.store, source)
+            for source in ("spotify", "spotify/Apps", apps.parent, "sibling/../spotify"):
                 with self.subTest(source=source, target=target):
                     self.assertIn("ready", clients.setup(self.store, source))
                     clients.spotify(self.store, apps, "restore")
                     self.assertEqual(target.read_bytes(), original)
+            os.chdir(share / "sibling")
+            for source in ("../spotify", "../spotify/Apps"):
+                with self.subTest(source=source, target=target):
+                    self.cli("--spotify-path", source, "backup", "spotify")
+                    self.assertIn("ready", self.cli("--spotify-path", source, "setup"))
+                    self.cli("--spotify-path", source, "restore", "spotify")
+                    self.assertEqual(target.read_bytes(), original)
+            os.chdir(share)
             target.unlink()
 
     def test_spotify_archive(self):

@@ -74,6 +74,12 @@ function tab(name,scroll = true) {
 for (const el of $$("[data-tab]")) el.onclick = () => tab(el.dataset.tab);
 
 let profile, kind = "extension", results;
+function packageDetails(id, item) {
+  const scope = id.startsWith("local:") ? "Local to Spotify" : "Shared profile";
+  const version = item.revision ? "Revision " + item.revision :
+    Object.entries(item.files || {}).map(([part, hash]) => part + " SHA-256 " + hash).join(" · ");
+  return [scope, item.kind, item.source, version].filter(Boolean).join(" · ");
+}
 async function refresh() {
   profile = await api("profile");
   if ($("#snippets").hidden) $("#css-input").value = profile.css || "";
@@ -93,19 +99,21 @@ async function refresh() {
   for (const [id, item] of Object.entries(profile.items)) {
     const row = node("div", null, "row");
     const info = node("div");
-    info.append(node("b", item.name), node("p", item.kind + " · " + item.source));
+    const details = packageDetails(id, item);
+    info.append(node("b", item.name), node("p", details));
     for (const note of item.notes) info.append(node("p", note));
     row.append(info);
     if (item.kind === "extension") {
       row.append(button(item.enabled ? "Disable" : "Enable", async () => {
-        if (!item.enabled && !confirm("Trust " + item.name + " from " + item.source + "?\nSHA-256 " +
-          item.files.main + "\nIt can control playback and will run inside Spotify after reload.")) return;
+        if (!item.enabled && !confirm("Trust " + item.name + "?\n" + details +
+          (item.revision ? "\nSHA-256 " + item.files.main : "") +
+          "\nIt can control playback and will run inside Spotify after reload.")) return;
         await api(item.enabled ? "disable" : "enable", {id});
         await refresh();
       }, item.enabled ? "active" : ""));
     } else row.append(button("Choose scheme", () => tab("themes")));
     row.append(button("Remove", async () => {
-      if (!confirm("Remove " + item.name + " from the profile?")) return;
+      if (!confirm("Remove " + item.name + " from Spotify?\n" + details)) return;
       await api("remove", {id});
       await refresh();
     }));
@@ -141,6 +149,7 @@ function drawThemes() {
     }
     tile.append(node("h3",item.name));
     if (item.schemes) {
+      tile.append(node("p", packageDetails(id, item)));
       select = node("select");
       for (const s of item.schemes) select.append(new Option(s, s));
       if (profile.theme === id && profile.scheme) select.value = profile.scheme;
@@ -190,7 +199,7 @@ function promptInstall(item) {
   content.append(node("p","Install now and restart Spotify’s interface? Playback may pause."));
   const actions = node("div",null,"actions");
   actions.append(button("Install & restart", async () => {
-    await api("install",{ticket:item.ticket,activate:true});
+    await api("install",{ticket:item.ticket});
     await api("apply");
   },"primary"),button("Continue browsing",() => {
     dismiss();

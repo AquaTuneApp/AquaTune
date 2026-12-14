@@ -187,8 +187,8 @@ window.AquaTuneCatalog = (() => {
       check(pkg,"Review package again");
       check(!Object.values(p.items).some(other => other.name === pkg.name),"Already installed");
       const id = "local:" + token();
-      pkg.enabled = input.activate && pkg.kind === "extension";
-      if (input.activate && pkg.kind === "theme") {
+      pkg.enabled = pkg.kind === "extension";
+      if (pkg.kind === "theme") {
         data.theme = id; data.scheme = pkg.schemes[0]; delete data.themeIdentity;
       }
       data.items[id] = pkg;

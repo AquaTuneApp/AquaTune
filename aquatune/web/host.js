@@ -8,6 +8,7 @@ window.startExtension = (item, config, initial, palette) => {
   }
   find("name").textContent = item.name;
   find("notice").textContent = item.notes.join(" ");
+  const report = message => { find("notice").textContent = String(message).slice(0, 200); };
   const send = (action, value) => window.webkit.messageHandlers.player.postMessage(JSON.stringify({action, value}));
   const actions = [];
   const dispatch = action => {
@@ -25,17 +26,18 @@ window.startExtension = (item, config, initial, palette) => {
       if (refresh) actions.length = 0;
       return;
     }
-    update(state);
+    const changed = update(state);
     find("play").textContent = state.playing ? "Pause" : "Play";
     find("title").textContent = state.title ? state.title + " · " + state.artist : "Select a track";
     find("progress").value = Spicetify.Player.getProgressPercent();
     if (refresh) {
-      actions.shift()?.();
+      const action = actions.shift();
+      if (changed) report("Playback changed. Choose an action again.");
+      else action?.();
       if (actions.length) send("refresh");
     }
   };
   updatePlayer(initial,config);
-  const report = message => { find("notice").textContent = String(message).slice(0, 200); };
   window.addEventListener("error", event => { if (event.message) report(event.message); });
   window.addEventListener("unhandledrejection", event => report(event.reason?.message || "Extension request failed."));
   AquaTuneLoad(item, report);

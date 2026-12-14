@@ -88,7 +88,12 @@ def fast_name():
 
 
 def spotify_apps(path):
-    path = path.absolute()
+    absolute = path.absolute()
+    path = Path(os.path.normpath(absolute))
+    if path != absolute and (
+        path != absolute.resolve() or any(parent.is_symlink() for parent in absolute.parents)
+    ):
+        raise Error("Spotify must be a private installation owned by your user.")
     return path if path.name == "Apps" else path / "Apps"
 
 

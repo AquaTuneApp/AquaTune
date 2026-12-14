@@ -246,8 +246,67 @@ class WindowsIntegration(unittest.TestCase):
             self.assertEqual(commands, [("next", None), ("seek-to", 0)])
 
     @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_engine_rechecks_approval_after_reads_and_between_commands(self):
+        script = b"""new Spicetify.Playbar.Button("Skip", "play", () => {
+            Spicetify.LocalStorage.set("pressed", "yes");
+            Spicetify.Player.next();
+            Spicetify.Player.pause();
+        });"""
+        entry = market.direct("skip.js")
+        package = market.collect(entry, "octo/player", "a" * 40, lambda _: script)
+        replacement = market.collect(entry, "octo/player", "b" * 40, lambda _: script)
+        key = package.save(self.store, enable=True)
+
+        def disable(**kwargs):
+            self.store.change(key, "disable")
+            return {}
+
+        def replace(*args, **kwargs):
+            replacement.save(self.store, replace=True, enable=True)
+
+        with (
+            patch.object(engine, "Extension", wraps=engine.Extension) as load,
+            patch.object(engine.Player, "read", side_effect=disable, return_value={}) as read,
+            patch.object(engine.Player, "control", side_effect=replace) as control,
+            self.running_engine(mock_read=False),
+        ):
+            self.assertEqual(engine.runtime_query(self.store)["items"], {})
+            load.assert_not_called()
+            read.side_effect = None
+            self.store.change(key, "enable")
+            action = engine.runtime_query(self.store)["items"][key]["controls"][0]
+            read.side_effect = disable
+            engine.runtime_query(self.store, key, action)
+            control.assert_not_called()
+            self.assertFalse((self.store.root / "storage").exists())
+            read.side_effect = None
+            self.store.change(key, "enable")
+            action = engine.runtime_query(self.store)["items"][key]["controls"][0]
+            engine.runtime_query(self.store, key, action)
+            self.assertEqual([call.args for call in control.call_args_list], [("next", None)])
+            new_action = engine.runtime_query(self.store)["items"][key]["controls"][0]
+            self.assertNotEqual(new_action, action)
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_progress_command_invalidates_pending_rewind_in_same_extension(self):
+        skip = """Spicetify.Player.addEventListener("onprogress", () => {
+            if (Spicetify.Player.getProgress() === 36000) Spicetify.Player.next();
+        });"""
+        script = skip + resource("starter.js").replace("__PLUGIN_ID__", "rewind-ten")
+        plugin = engine.Extension(self.store, "both", script, {}, source="fixture")
+        state = {"title": "First", "position": 35000, "duration": 180000}
+        action = plugin.step(state)["controls"][0]
+        result = plugin.step({**state, "position": 36000}, action)
+        self.assertEqual(result["commands"], [{"action": "next"}])
+        self.assertIn("Choose an action again", result["note"])
+        second = plugin.step({**state, "title": "Second", "position": 0})
+        result = plugin.step({**state, "title": "Second", "position": 0}, second["controls"][0])
+        self.assertEqual(result["commands"], [{"action": "seek-to", "value": 0}])
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
     def test_engine_keeps_healthy_controls_after_load_and_command_errors(self):
-        broken = market.collect(market.direct("bad.js"), "octo/bad", None, lambda _: b"void 0")
+        repaired = b'new Spicetify.Playbar.Button("Recovered","play",()=>Spicetify.Player.play());'
+        broken = market.collect(market.direct("bad.js"), "octo/bad", None, lambda _: repaired)
         broken.save(self.store, enable=True)
         (self.store.root / "files" / broken.meta["files"]["main"]).write_bytes(b"damaged")
         script = b'new Spicetify.Playbar.Button("Next","play",()=>Spicetify.Player.next());'
@@ -263,6 +322,12 @@ class WindowsIntegration(unittest.TestCase):
             rows = native.installed(self.store)["rows"]
             self.assertIn("Reinstall", rows[0]["detail"])
             action = next(a for a in rows[1]["actions"] if a["label"] == "Next")
+            before = self.store.read()
+            broken.save(self.store, enable=True, replace=True)
+            self.assertEqual(self.store.read(), before)
+            rows = native.installed(self.store)["rows"]
+            self.assertIn("Recovered", [a["label"] for a in rows[0]["actions"]])
+            self.assertIn(action, rows[1]["actions"])
             first = native.page(self.store, args, action)["rows"][1]
             self.assertIn("temporarily offline", first["detail"])
             again = next(a for a in first["actions"] if a["label"] == "Next")

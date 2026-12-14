@@ -94,14 +94,20 @@ def create(kind, target, api=None):
 def check(root, pack=False):
     root = root.expanduser().resolve()
     data = market.local(root, "manifest.json")
-    entries = market.parse(data)
+    entries = market.parse(data, strict=True)
     contents = {"manifest.json": data}
     for entry in entries:
+        if not entry["name"].strip():
+            raise Error("Expected a non-empty package name")
+        if "main" in entry and ("schemes" in entry or "usercss" in entry):
+            raise Error("Declare an extension main or theme files in separate entries")
+        if "usercss" in entry and not entry["usercss"]:
+            raise Error("Expected a CSS file for usercss")
         pkg = market.collect(entry, root.name, None, lambda f: market.local(root, f))
         for part, blob in pkg.files.items():
             contents[market.relative(entry[part])] = blob
         for part in ("preview", "readme"):
-            if entry.get(part):
+            if part in entry:
                 name = market.relative(entry[part])
                 contents[name] = market.local(root, name)
         print(json.dumps(pkg.meta, ensure_ascii=False, indent=2))
