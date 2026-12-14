@@ -158,6 +158,30 @@ exit "$RESULT"
         self.assertEqual((app / "spotifast").read_bytes(), b"edited")
         self.assertEqual((app / ".aquatune-files.json").read_bytes(), receipt)
 
+    def test_late_failure_preserves_an_intervening_edit(self):
+        self.assertEqual(self.offline("original").returncode, 0)
+        app = self.root / ".local/share/aquatune/desktop"
+        receipt = app / ".aquatune-files.json"
+        previous = receipt.read_bytes()
+        shim = self.root / "python3"
+        shim.write_text(f"""#!{sys.executable}
+import sys
+from pathlib import Path
+sys.argv = sys.argv[2:]
+replace = Path.replace
+def fail(src, dst):
+    if dst.name == ".aquatune-files.json" and not src.name.endswith(".old"):
+        (dst.parent / "spotifast").write_bytes(b"external")
+        raise PermissionError(dst)
+    return replace(src, dst)
+Path.replace = fail
+exec(sys.stdin.read())
+""")
+        shim.chmod(0o755)
+        self.assertNotEqual(self.offline("update").returncode, 0)
+        self.assertEqual((app / "spotifast").read_bytes(), b"external")
+        self.assertEqual(receipt.read_bytes(), previous)
+
     def test_failed_deployment_restores_files_and_receipt(self):
         shim = self.root / "python3"
         fault = self.root / "fault"

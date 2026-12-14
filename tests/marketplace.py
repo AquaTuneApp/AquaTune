@@ -311,7 +311,7 @@ def exercise(browser):
         palettes = f"https://raw.githubusercontent.com/example/palettes/{SHA}/"
         manifest = [
             {"name": "First", "main": "a.js"},
-            {"name": "Widgets", "main": "b.js"},
+            {"name": "Widgets", "main": "b.js", "branch": "café"},
             {"name": "Remote", "schemes": "color.ini"},
         ]
 
@@ -331,6 +331,8 @@ def exercise(browser):
                 return route.fulfill(json={"items": [item]}, headers=cors)
             if url in (
                 "https://api.github.com/repos/example/widgets/commits?per_page=1&sha=HEAD",
+                "https://api.github.com/repos/example/widgets/commits?per_page=1&sha=caf%C3%A9",
+                "https://api.github.com/repos/example/palettes/commits?per_page=1&sha=caf%C3%A9",
                 "https://api.github.com/repos/example/palettes/commits?per_page=1&sha=HEAD",
             ):
                 return route.fulfill(json=[{"sha": SHA}], headers=cors)

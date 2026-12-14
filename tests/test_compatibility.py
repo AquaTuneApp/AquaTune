@@ -103,6 +103,7 @@ class Compatibility(unittest.TestCase):
                 rows = native.installed(self.store, runtime={})["rows"]
                 self.assertEqual("web" in [a["op"] for a in rows[0]["actions"]], platform == "linux")
 
+    @patch.object(sys, "platform", "linux")
     def test_web_launch_rechecks_the_selected_package_in_the_child(self):
         pkg = market.collect(market.direct("clock.mjs"), "demo/clock", None, lambda _: b"export {}")
         key = pkg.save(self.store)

@@ -41,7 +41,7 @@ handler = applications / "aquatune.desktop"
 receipt = app / ".aquatune-files.json"
 
 def conflict(path):
-    sys.exit(f"Unmanaged or modified destination: {path}. No installation files were changed.")
+    sys.exit(f"Unmanaged or modified destination: {path}. Installation stopped.")
 
 def fingerprint(path):
     if path.is_symlink():
@@ -52,9 +52,20 @@ def fingerprint(path):
         conflict(path)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def restore(backup, target):
-    if backup.exists():
+def restore(backup, target, written):
+    if target.exists() and not target.is_file() and not target.is_symlink():
+        return
+    current = fingerprint(target)
+    if current is not None and current != written:
+        return
+    if backup is None:
+        target.unlink(missing_ok=True)
+    elif backup.exists():
         backup.replace(target)
+
+def remove_empty(directory):
+    if not directory.is_symlink() and directory.is_dir() and not any(directory.iterdir()):
+        directory.rmdir()
 
 def desktop_path(path):
     value = str(path)
@@ -147,15 +158,15 @@ with ExitStack() as temporary:
             for parent in reversed(target.parents):
                 if parent.is_relative_to(app) and not parent.exists():
                     parent.mkdir()
-                    rollback.callback(parent.rmdir)
+                    rollback.callback(remove_empty, parent)
             if fingerprint(target) != expected[target]:
                 conflict(target)
             if target.exists():
                 backup = new.with_name(new.name + ".old")
-                rollback.callback(restore, backup, target)
+                rollback.callback(restore, backup, target, fingerprint(new))
                 target.replace(backup)
             else:
-                rollback.callback(target.unlink, missing_ok=True)
+                rollback.callback(restore, None, target, fingerprint(new))
             new.replace(target)
         rollback.pop_all()
 print("Marketplace is built into Spotifast (AquaTune).", flush=True)

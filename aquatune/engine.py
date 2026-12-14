@@ -52,7 +52,7 @@ class Extension:
     def step(self, state, control=None):
         self.ctx.eval(f"updatePlayer({json.dumps(state)})")
         for _ in range(32):
-            if not self.ctx.execute_pending_job():
+            if self.ctx.eval("output.length") or not self.ctx.execute_pending_job():
                 break
         result = json.loads(self.ctx.eval(f"step({json.dumps(control)})"))
         if not isinstance(result, dict):

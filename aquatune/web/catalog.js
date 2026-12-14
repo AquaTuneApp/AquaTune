@@ -40,7 +40,7 @@ window.AquaTuneCatalog = (() => {
   const github = async path => JSON.parse((await get("https://api.github.com/" + path)).text);
   async function pin(repo, branch = "HEAD") {
     check(isRepo(repo),"Invalid repository");
-    check(typeof branch === "string" && /^[\w./+-]{1,200}$/.test(branch),"Invalid GitHub ref");
+    check(typeof branch === "string" && /^[\p{L}\p{N}_./+-]{1,200}$/u.test(branch),"Invalid GitHub ref");
     if (/^[0-9a-f]{40}$/.test(branch)) return branch;
     const commits = await github("repos/" + repo + "/commits?per_page=1&sha=" + encodeURIComponent(branch));
     check(/^[0-9a-f]{40}$/.test(commits[0]?.sha),"Missing commit");

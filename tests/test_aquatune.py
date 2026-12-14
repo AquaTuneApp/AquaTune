@@ -551,6 +551,23 @@ class Project(unittest.TestCase):
         self.assertEqual(list(self.apps.iterdir()), [target])
         self.assertFalse(clients.record(self.store, "spotify", target).exists())
 
+    def test_rollback_preserves_later_edits(self):
+        old = self.path / "old"
+        added = self.path / "nested/added"
+        removed = self.path / "removed"
+        unchanged = self.path / "original"
+        for path in (old, removed, unchanged):
+            write(path, b"before")
+        changes = {old: b"written", added: b"created", removed: None, unchanged: b"value"}
+        with self.assertRaisesRegex(OSError, "last step failed"):
+            with core.replace_files(changes):
+                for target in (old, added, removed):
+                    target.write_bytes(b"external")
+                raise OSError("last step failed")
+        for target in (old, added, removed):
+            self.assertEqual(target.read_bytes(), b"external")
+        self.assertEqual(unchanged.read_bytes(), b"before")
+
     def test_client_files_edited_during_apply_are_preserved(self):
         target = self.apps / "xpui.spa"
         with ZipFile(target, "w") as archive:

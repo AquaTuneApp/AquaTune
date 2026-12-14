@@ -79,6 +79,18 @@ def fingerprint(path):
     return digest(path.read_bytes()) if path.exists() else None
 
 
+def restore_if_unchanged(path, original, mode, written):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        return
+    if fingerprint(path) == written:
+        put_or_delete(path, original, mode)
+
+
+def remove_empty(directory):
+    if not directory.is_symlink() and directory.is_dir() and not any(directory.iterdir()):
+        directory.rmdir()
+
+
 @contextmanager
 def replace_files(changes, before_commit=None):
     with ExitStack() as rollback, ExitStack() as staged:
@@ -95,11 +107,12 @@ def replace_files(changes, before_commit=None):
                 for directory in reversed(target.parents):
                     if not directory.exists():
                         directory.mkdir()
-                        rollback.callback(directory.rmdir)
+                        rollback.callback(remove_empty, directory)
                 mode = target.stat().st_mode & 0o777 if target.exists() else 0o600
+                written = digest(data) if data is not None else None
                 if (target in expected or before_commit is not None) and data is not None:
                     data = staged.enter_context(staged_file(target, data, mode))
-                pending.append((target, data, previous, mode))
+                pending.append((target, data, previous, mode, written))
         # Recheck even unchanged destinations before updating receipts or approvals.
         versions = {target: file_version(target) for target in expected}
         for target, original in expected.items():
@@ -107,10 +120,10 @@ def replace_files(changes, before_commit=None):
                 raise Error(f"File changed during setup: {target}. Retry after checking your files.")
         if before_commit is not None:
             before_commit()
-        for target, data, previous, mode in pending:
+        for target, data, previous, mode, written in pending:
             if target in versions and file_version(target) != versions[target]:
                 raise Error(f"File changed during setup: {target}. Retry after checking your files.")
-            rollback.callback(put_or_delete, target, previous, mode)
+            rollback.callback(restore_if_unchanged, target, previous, mode, written)
             put_or_delete(target, data, mode)
         yield
         rollback.pop_all()

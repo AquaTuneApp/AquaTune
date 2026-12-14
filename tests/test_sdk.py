@@ -72,6 +72,26 @@ class PluginDevelopment(unittest.TestCase):
         following = {**TRACK, "title": "Next song", "position": 3000}
         self.assertEqual(plugin.step(following)["commands"], [{"action": "seek-to", "value": 0}])
 
+    def test_deferred_action_waits_for_a_track_change_requested_by_an_event(self):
+        plugin = self.load(
+            """
+            const player = Spicetify.Player;
+            player.addEventListener("onprogress", () => {
+                if (player.getProgress() === 36000) player.next();
+            });
+            new Spicetify.Playbar.Button("Later", "clock", async () => {
+                await Promise.resolve();
+                player.skipBack(10000);
+            });
+            """,
+            TRACK,
+        )
+        button = plugin.step(TRACK)["controls"][0]
+        plugin.step(TRACK, button)
+        self.assertEqual(plugin.step({**TRACK, "position": 36000})["commands"], [{"action": "next"}])
+        following = {**TRACK, "title": "New track", "position": 3000}
+        self.assertEqual(plugin.step(following)["commands"], [{"action": "seek-to", "value": 0}])
+
     def test_starter_uses_only_documented_api(self):
         try:
             import quickjs
@@ -129,6 +149,9 @@ class PluginDevelopment(unittest.TestCase):
         self.create()
         path = self.project / "manifest.json"
         data = json.loads(path.read_text())
+        path.write_text(json.dumps({**data, "branch": "café"}))
+        with redirect_stdout(io.StringIO()):
+            develop.check(self.project)
         for branch in ("", "release candidate", 42, None):
             path.write_text(json.dumps({**data, "branch": branch}))
             with self.subTest(branch=branch), self.assertRaisesRegex(Error, "Invalid GitHub ref"):
