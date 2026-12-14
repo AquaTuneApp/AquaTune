@@ -4,6 +4,7 @@
 import importlib.util
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -15,7 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from aquatune import clients, engine, market, native, windows
-from aquatune.core import Error, Store, encode, write
+from aquatune.core import Error, Store, encode, resource, write
 
 BAD_KEYS = ({}, {"secret": []}, {"secret": "b" * 64})
 
@@ -145,7 +146,7 @@ class WindowsIntegration(unittest.TestCase):
         self.assertEqual(engine._request(encode(valid), "a" * 64), valid)
 
     @contextmanager
-    def running_engine(self):
+    def running_engine(self, *, mock_read=True):
         ready = threading.Event()
         alive = threading.Event()
         alive.set()
@@ -162,7 +163,8 @@ class WindowsIntegration(unittest.TestCase):
             )
         )
         self._enter(patch.object(engine, "write", side_effect=publish))
-        self._enter(patch.object(engine.Player, "read", return_value={}))
+        if mock_read:
+            self._enter(patch.object(engine.Player, "read", return_value={}))
         args = SimpleNamespace(spotifast_bin="spotifast")
         thread = threading.Thread(target=engine.run, args=(self.store, args), daemon=True)
         thread.start()
@@ -174,6 +176,74 @@ class WindowsIntegration(unittest.TestCase):
             thread.join(2)
         self.assertFalse(thread.is_alive())
         self.assertFalse((self.store.root / "engine.json").exists())
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_failed_reads_preserve_loop_until_player_stops(self):
+        example = Path(__file__).parents[1] / "examples/loop.js"
+        market.install_source(str(example)).save(self.store, enable=True)
+        playing = "playing\tSong\tArtist\tAlbum\t35000\t180000\t50\toff\toff"
+        response = None
+        commands = []
+
+        def run(argv, **kwargs):
+            if argv[1] == "now-playing":
+                if response is None:
+                    raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+                return SimpleNamespace(returncode=0, stdout=response)
+            commands.append(argv[1:])
+            return SimpleNamespace(returncode=0, stdout="")
+
+        def button(page):
+            return next(a for a in page["rows"][0]["actions"] if a["op"] == "control")
+
+        with (
+            patch("subprocess.run", side_effect=run),
+            patch("shutil.which", return_value=None),
+            self.running_engine(mock_read=False) as args,
+        ):
+            self.assertIn("command timed out", native.installed(self.store)["title"])
+            response = playing
+            first = button(native.installed(self.store))
+            second = button(native.page(self.store, args, first))
+            response = playing.replace("35000", "42000")
+            stop = button(native.page(self.store, args, second))
+            self.assertIn("Stop loop", stop["label"])
+            response = None
+            failed = native.page(self.store, args, stop)
+            self.assertIn("command timed out", failed["title"])
+            self.assertEqual(button(failed), stop)
+            response = playing
+            self.assertEqual(button(native.installed(self.store)), stop)
+            self.assertEqual(commands, [["seek-to", "35"]])
+            response = "stopped"
+            self.assertEqual(button(native.installed(self.store))["label"], "Loop · set A")
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_control_reads_playback_after_another_plugin_changes_tracks(self):
+        skip = b"""Spicetify.Player.addEventListener("onprogress", () => {
+            if (Spicetify.Player.getProgress() === 36000) Spicetify.Player.next();
+        });"""
+        rewind = resource("starter.js").replace("__PLUGIN_ID__", "rewind-ten").encode()
+        for name, code in (("skip.js", skip), ("rewind.js", rewind)):
+            market.collect(market.direct(name), name, None, lambda _: code).save(self.store, enable=True)
+        state = {"title": "First", "position": 35000, "duration": 180000}
+        commands = []
+
+        def control(action, value, **kwargs):
+            commands.append((action, value))
+            if action == "next":
+                state.update(title="Second", position=0)
+
+        with (
+            patch.object(engine.Player, "read", side_effect=lambda **_: state.copy()),
+            patch.object(engine.Player, "control", side_effect=control),
+            self.running_engine(mock_read=False) as args,
+        ):
+            row = native.installed(self.store)["rows"][1]
+            action = next(a for a in row["actions"] if a["label"] == "−10 s")
+            state["position"] = 36000
+            native.page(self.store, args, action)
+            self.assertEqual(commands, [("next", None), ("seek-to", 0)])
 
     @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
     def test_engine_keeps_healthy_controls_after_load_and_command_errors(self):

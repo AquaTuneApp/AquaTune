@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from aquatune import clients, market, themes, windows
-from aquatune.core import Store, write
+from aquatune import clients, market, runtime, themes, windows
+from aquatune.core import Store, encode, resource, write
 
 PLAYER = "https://player.invalid/"
 HTML = b"""<!doctype html><body>
@@ -17,13 +17,55 @@ HTML = b"""<!doctype html><body>
 </body>"""
 PALETTE = "[DEFAULT]\ntext=fff\n[2025]\nmain=abc\n[2024]\nmain=def\n[2025]\nbutton=12,34,56"
 SHA = "c" * 40
+WIDGETS = "window.downloaded='second'; window.runs = (window.runs || 0) + 1;"
+
+
+def web_host_actions(browser):
+    page = browser.new_page()
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=resource("host.html")))
+    page.goto("https://host.invalid/")
+    page.add_script_tag(content=runtime.browser())
+    page.add_script_tag(content=resource("host.js"))
+    page.evaluate(
+        """script => {
+            window.sent = [];
+            window.webkit = {messageHandlers:{player:{postMessage: msg => sent.push(JSON.parse(msg))}}};
+            window.first = {connected:true, title:"First", position:35000, duration:180000};
+            startExtension({name:"Rewind", notes:[], content:{main:script}}, {}, first, {});
+            window.changes = [];
+            Spicetify.Player.addEventListener("songchange", () => changes.push(Spicetify.Player.data?.item.name));
+        }""",
+        resource("starter.js").replace("__PLUGIN_ID__", "rewind-ten"),
+    )
+    rewind = page.get_by_role("button", name="−10 s")
+    rewind.click()
+    page.evaluate("updatePlayer(first, {}, false)")
+    assert page.evaluate("sent.splice(0)") == [{"action": "refresh"}]
+    page.evaluate("updatePlayer({...first,title:'Second',position:0}, {}, true)")
+    assert page.evaluate("sent.splice(0)") == [{"action": "seek-to", "value": 0}]
+    rewind.click()
+    page.evaluate("updatePlayer({connected:false,error:'Read timed out'}, {}, true)")
+    assert page.locator("#title").inner_text() == "Read timed out"
+    page.evaluate("updatePlayer({...first,title:'Second'}, {}, false)")
+    assert page.evaluate("changes") == ["Second"]
+    assert page.evaluate("sent.splice(0)") == [{"action": "refresh"}]
+    rewind.click()
+    page.evaluate("updatePlayer({...first,title:'Second'}, {}, true)")
+    assert page.evaluate("sent.splice(0)") == [{"action": "refresh"}, {"action": "seek-to", "value": 25}]
+    page.evaluate("updatePlayer({connected:true,playing:false}, {}, false)")
+    assert page.get_by_role("button", name="Select a track").is_visible()
+    page.close()
 
 
 def context_actions(page):
     page.evaluate("""() => {
         document.querySelector("main").insertAdjacentHTML("beforeend",
             '<a data-testid="context-item-link" href="/track/playing">Playing</a>' +
-            '<span data-uri="spotify:track:selected">Selected</span><div role="menu"></div>');
+            '<span id="explicit" data-uri="spotify:track:selected">Selected</span>' +
+            '<a id="track" href="/track/selected?source=playlist">Track</a>' +
+            '<a id="episode" href="/episode/podcast">Episode</a>' +
+            '<span data-uri="spotify:track:outer"><a id="nested" href="/other">Nested</a></span>' +
+            '<div role="menu"></div>');
         const {ContextMenu, Player} = Spicetify;
         const record = uris => window.selection = [uris, Player.data.item.uri];
         new ContextMenu.Item("Use track", record).register();
@@ -32,9 +74,14 @@ def context_actions(page):
     }""")
     page.wait_for_function("Spicetify.Player.data?.item.uri === 'spotify:track:playing'")
     menu = page.get_by_role("menu")
-    for action, track in (("Use track", "next"), ("Use grouped track", "last")):
-        page.locator("[data-uri]").dispatch_event("contextmenu")
-        if track == "last":
+    for selector, action, track, expected in (
+        ("#explicit", "Use track", "next", "track:selected"),
+        ("#track", "Use track", "another", "track:selected"),
+        ("#episode", "Use grouped track", "last", "episode:podcast"),
+        ("#nested", "Use track", "final", "track:outer"),
+    ):
+        page.locator(selector).dispatch_event("contextmenu")
+        if action == "Use grouped track":
             menu.locator("summary").click()
             page.locator("[data-testid=context-item-link]").evaluate("a => a.href = '/track/polled'")
             page.wait_for_function("Spicetify.Player.data.item.uri === 'spotify:track:polled'")
@@ -46,11 +93,12 @@ def context_actions(page):
             }""",
             track,
         )
-        assert result == [["spotify:track:selected"], "spotify:track:" + track]
+        assert result == [["spotify:" + expected], "spotify:track:" + track]
         assert menu.get_by_role("button").count() == 0
 
 
 def exercise(browser):
+    web_host_actions(browser)
     with (
         tempfile.TemporaryDirectory() as folder,
         patch.object(clients, "running", return_value=False),
@@ -84,9 +132,11 @@ def exercise(browser):
         page.set_default_timeout(5000)
         errors = []
         pending = []
+        searches = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         cors = {"Access-Control-Allow-Origin": "*"}
         raw = f"https://raw.githubusercontent.com/example/widgets/{SHA}/"
+        palettes = f"https://raw.githubusercontent.com/example/palettes/{SHA}/"
         manifest = [
             {"name": "First", "main": "a.js"},
             {"name": "Widgets", "main": "b.js"},
@@ -101,18 +151,25 @@ def exercise(browser):
                 if name in assets:
                     return route.fulfill(content_type=types[Path(name).suffix], body=assets[name])
             if url.startswith("https://api.github.com/search/repositories?"):
-                item = {"full_name": "example/widgets", "stargazers_count": 3}
+                if "delayed" in url:
+                    searches.append(route)
+                    return
+                repo = "example/palettes" if "spicetify-themes" in url else "example/widgets"
+                item = {"full_name": repo, "stargazers_count": 3}
                 return route.fulfill(json={"items": [item]}, headers=cors)
-            if url == "https://api.github.com/repos/example/widgets/commits?per_page=1&sha=HEAD":
+            if url in (
+                "https://api.github.com/repos/example/widgets/commits?per_page=1&sha=HEAD",
+                "https://api.github.com/repos/example/palettes/commits?per_page=1&sha=HEAD",
+            ):
                 return route.fulfill(json=[{"sha": SHA}], headers=cors)
-            if url == raw + "manifest.json":
+            if url in (raw + "manifest.json", palettes + "manifest.json"):
                 return route.fulfill(json=manifest, headers=cors)
             if url == raw + "a.js":
                 pending.append(route)
                 return
             if url == raw + "b.js":
-                return route.fulfill(body="window.downloaded='second'", headers=cors)
-            if url == raw + "color.ini":
+                return route.fulfill(body=WIDGETS, headers=cors)
+            if url in (raw + "color.ini", palettes + "color.ini"):
                 return route.fulfill(body=PALETTE, headers=cors)
             errors.append("Unexpected request " + url)
             route.abort()
@@ -219,6 +276,10 @@ def exercise(browser):
         assert page.evaluate("mode") == 2
         assert page.get_by_role("status").get_by_text("Repeat mode unavailable: context").is_visible()
         context_actions(page)
+        page.evaluate("""() => {
+            history.replaceState({music:"previous"}, "", "/index.html?previous");
+            history.pushState({music:"current"}, "", "/index.html");
+        }""")
         home = page.locator("body > button").first
         for label in ("Početna", "Почетна", None):
             home.evaluate(
@@ -234,12 +295,62 @@ def exercise(browser):
             page.locator("#aquatune-marketplace").click()
             assert page.locator("main iframe").is_visible()
             home.click()
+            page.wait_for_function("!history.state?.aquatuneMarketplace")
             assert page.locator("main iframe").count() == 0
             assert page.get_by_text("Library", exact=True).is_visible()
         page.locator("#aquatune-marketplace").click()
+        page.locator("#aquatune-marketplace").click()
+        page.wait_for_function("!history.state?.aquatuneMarketplace")
+        page.locator("#aquatune-marketplace").click()
+        page.frame_locator("main iframe").locator("#query").press("Escape")
+        page.wait_for_function("!history.state?.aquatuneMarketplace")
+        page.evaluate("""() => {
+            AquaTune.register({id:"history", setup({ui}) {
+                ui.page({label:"Notes",render(root){root.textContent="Notes page"}}).open();
+            }});
+        }""")
+        page.get_by_role("button", name="← Back").click()
+        page.wait_for_function("!history.state?.aquatuneMarketplace")
+        page.evaluate("history.back()")
+        page.wait_for_function("history.state?.music === 'previous'")
+        page.evaluate("history.forward()")
+        page.wait_for_function("history.state?.music === 'current'")
+        page.locator("#aquatune-marketplace").click()
+        home.evaluate("""button => button.addEventListener("click", () => {
+            history.pushState({music:"home"}, "", "/index.html?home");
+        }, {once:true})""")
+        home.click()
+        page.wait_for_function("!document.querySelector('main iframe')")
+        assert page.evaluate("history.state.music") == "home"
+        page.evaluate("history.back()")
+        page.locator("main iframe").wait_for()
         frame = page.frame_locator("main iframe")
         download = frame.locator("article button")
         dialog = frame.get_by_role("dialog")
+        query = frame.locator("#query")
+        query.fill("delayed")
+        with page.expect_request("**/search/repositories?*delayed*"):
+            query.press("Enter")
+        query.fill("example/widgets")
+        query.press("Enter")
+        dialog.get_by_text("First").wait_for()
+        frame.locator("#close").click()
+        searches.pop().fulfill(
+            json={
+                "items": [
+                    {"full_name": f"example/page-one-{i}", "stargazers_count": i} for i in range(20)
+                ]
+            },
+            headers=cors,
+        )
+        with page.expect_request("**/search/repositories?*delayed*page=2*"):
+            frame.locator("#next").click()
+        searches.pop().fulfill(
+            json={"items": [{"full_name": "example/widgets", "stargazers_count": 3}]}, headers=cors
+        )
+        frame.locator("article").get_by_role("heading", name="Widgets").wait_for()
+        assert frame.locator("#page").inner_text() == "Page 2"
+        query.fill("")
         download.click()
         with page.expect_request(raw + "a.js"):
             dialog.locator(".row").filter(has_text="First").get_by_role("button").click()
@@ -264,13 +375,49 @@ def exercise(browser):
         with page.expect_navigation():
             dialog.get_by_role("button", name="Install & restart").click()
         page.wait_for_function("window.downloaded === 'second'")
+        responses = {raw + "manifest.json": encode(manifest), raw + "b.js": WIDGETS.encode()}
+        with patch.object(market, "download", side_effect=responses.__getitem__):
+            shared = market.remote("example/widgets", "Widgets", ref=SHA)
+        other_source = market.collect(
+            manifest[1] | {"kind": "extension"}, "other/widgets", SHA, lambda _: WIDGETS.encode()
+        )
+        other_source.save(store, enable=True)
+        apply()
+        page.reload()
+        assert page.evaluate("window.runs") == 2
+        shared.save(store, enable=True, replace=True)
+        apply()
+        page.reload()
+        assert page.evaluate("[runs, Spicetify.Config.extensions]") == [1, ["Widgets"]]
+        local_id = page.evaluate("""async () => {
+            const p = await AquaTuneCatalog.request("profile",{});
+            return Object.keys(p.items).find(k => k.startsWith("local:") && p.items[k].name === "Widgets");
+        }""")
+        for key, op, runs in (
+            ("widgets", "disable", 1),
+            (local_id, "disable", 0),
+            ("widgets", "enable", 1),
+            (local_id, "remove", 1),
+        ):
+            page.evaluate("([id, op]) => AquaTuneCatalog.request(op,{id})", [key, op])
+            page.reload()
+            assert page.evaluate("window.runs || 0") == runs
         frame.locator("[data-kind=extension]").click()
         download.click()
         dialog.locator(".row").filter(has_text="First").wait_for()
         frame.locator("#close").click()
+        query.fill("example/widgets")
+        query.press("Enter")
+        dialog.get_by_text("First").wait_for()
+        frame.locator("#close").click()
         frame.locator("[data-kind=theme]").click()
+        dialog.get_by_role("button", name="Continue browsing").click()
+        frame.locator("article").get_by_role("heading", name="Palettes").wait_for()
+        assert query.input_value() == "example/widgets"
+        query.fill("")
         download.click()
         dialog.get_by_role("heading", name="Remote").wait_for()
+        dialog.get_by_text("example/palettes · theme").wait_for()
         with page.expect_navigation():
             dialog.get_by_role("button", name="Install & restart").click()
         assert colors() == ["#aabbcc", "#ffffff", "12,34,56"]

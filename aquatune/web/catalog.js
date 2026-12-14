@@ -224,9 +224,17 @@ window.AquaTuneCatalog = (() => {
     document.head.append(style);
   }
   function activate() {
-    const data = read();
-    const p = profile(data);
-    const extensions = Object.values(p.items).filter(i => i.kind === "extension" && i.enabled);
+    const p = profile(read());
+    const seen = new Set();
+    const extensions = Object.values(p.items).filter(item => {
+      if (item.kind !== "extension" || !item.enabled) return false;
+      const source = item.revision ? item.source.toLowerCase() : item.source;
+      const files = Object.keys(item.files).sort().map(key => [key, item.files[key]]);
+      const identity = JSON.stringify([source, item.revision, item.kind, item.name, files]);
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    });
     Object.assign(window.Spicetify.Config, {current_theme:p.items[p.theme]?.name || p.theme,
       color_scheme:p.scheme || "", extensions:extensions.map(i=>i.name), custom_apps:[]});
     if (p.theme) {

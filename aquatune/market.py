@@ -165,6 +165,8 @@ def listing(repo, ref=None, kind=None):
 
 def choose(entries, name):
     matches = [e for e in entries if name is None or e["name"].casefold() == name.casefold()]
+    if len({e["kind"] for e in matches}) > 1:
+        raise Error("Select a package with --type extension or --type theme and optionally --name")
     if len(matches) != 1:
         raise Error("Select one --name from " + ", ".join(e["name"] for e in entries))
     return matches[0]
@@ -193,6 +195,10 @@ class Package:
     files: dict
 
     def save(self, store, *, replace=False, enable=False):
+        if enable and self.meta["kind"] != "extension":
+            raise Error(
+                "--enable is for extensions only. Select an installed theme with aquatune theme."
+            )
         key = identifier(self.meta["name"])
         if key in themes.BUILTINS:
             key = "custom-" + key
@@ -201,7 +207,7 @@ class Package:
                 raise Error(f"{key} already installed. Use --replace to re-install.")
             for data in self.files.values():
                 store.put(data)
-            item = {**self.meta, "enabled": enable and self.meta["kind"] == "extension"}
+            item = {**self.meta, "enabled": enable}
             profile["items"][key] = item
             if profile["theme"] == key:
                 if item["kind"] != "theme":
@@ -268,9 +274,15 @@ def direct(path):
     return {"name": Path(path).stem, "main": path, "kind": "extension"}
 
 
+def check_direct_options(name, kind):
+    if name is not None or kind is not None:
+        raise Error("--name and --type require a manifest.json")
+
+
 def remote(repo, name=None, ref=None, direct_path=None, manifest_sha=None, kind=None):
     repo_id(repo)
     if direct_path is not None:
+        check_direct_options(name, kind)
         revision = pin(repo, ref)
         entry = direct(direct_path)
     else:
@@ -305,12 +317,12 @@ def file_ref(repo, parts):
     return matches[0]
 
 
-def install_source(source, name=None, ref=None):
+def install_source(source, name=None, ref=None, *, kind=None):
     if source.startswith("https://"):
         url = urlsplit(source)
         parts = unquote(url.path).strip("/").split("/")
         if url.netloc == "github.com" and len(parts) == 2:
-            return remote("/".join(parts), name, ref)
+            return remote("/".join(parts), name, ref, kind=kind)
         if url.netloc == "github.com" and parts[2:3] == ["blob"]:
             del parts[2]
         elif url.netloc != "raw.githubusercontent.com":
@@ -321,26 +333,31 @@ def install_source(source, name=None, ref=None):
         revision, path = file_ref(repo, parts[2:])
         if ref is not None and ref != revision:
             raise Error("--ref conflicts with the GitHub file URL")
-        return remote(repo, name, revision, None if path == "manifest.json" else path)
+        return remote(repo, name, revision, None if path == "manifest.json" else path, kind=kind)
     path = Path(source).expanduser()
     if ref is not None or not path.exists():
         if re.fullmatch(REPO, source):
-            return remote(source, name, ref)
+            return remote(source, name, ref, kind=kind)
         if ref is not None:
             raise Error("--ref requires a GitHub repository")
         raise Error(f"File not found: {source}")
-    root = (path if path.is_dir() else path.parent).resolve()
-    if path.is_file() and path.suffix.lower() in (".js", ".mjs"):
-        entry = direct(path.name)
-    elif path.name == "color.ini" or (
-        path.is_dir() and not (root / "manifest.json").exists() and (root / "color.ini").exists()
-    ):
-        entry = {"name": root.name, "kind": "theme", "schemes": "color.ini"}
-        if (root / "user.css").exists():
-            entry["usercss"] = "user.css"
+    if path.is_dir():
+        root = path.resolve()
+        filename = "manifest.json" if (root / "manifest.json").exists() else "color.ini"
     else:
-        entries = parse(local(root, "manifest.json" if path.is_dir() else path.name))
-        entry = choose(entries, name)
+        root, filename = path.parent.resolve(), path.name
+    if filename == "manifest.json":
+        entry = choose(parse(local(root, "manifest.json"), kind), name)
+    else:
+        check_direct_options(name, kind)
+        if filename.lower().endswith((".js", ".mjs")):
+            entry = direct(filename)
+        elif filename == "color.ini":
+            entry = {"name": root.name, "kind": "theme", "schemes": "color.ini"}
+            if (root / "user.css").exists():
+                entry["usercss"] = "user.css"
+        else:
+            raise Error("Expected a project directory, manifest.json, JavaScript file or color.ini")
     return collect(entry, str(path.resolve()), None, lambda file: local(root, file))
 
 

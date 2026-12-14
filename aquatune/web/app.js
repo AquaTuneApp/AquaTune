@@ -69,10 +69,11 @@ function tab(name,scroll = true) {
   for (const el of $$("[data-tab]")) el.classList.toggle("chosen", el.dataset.tab === name);
   for (const el of $$("[data-kind]")) el.classList.toggle("chosen", name === "store" && el.dataset.kind === kind);
   if (scroll) window.scrollTo(0, 0);
+  if (name === "store" && results?.kind !== kind) search();
 }
 for (const el of $$("[data-tab]")) el.onclick = () => tab(el.dataset.tab);
 
-let profile, kind = "extension", page = 1, generation = 0;
+let profile, kind = "extension", results;
 async function refresh() {
   profile = await api("profile");
   if ($("#snippets").hidden) $("#css-input").value = profile.css || "";
@@ -250,17 +251,23 @@ function cover(repo, index) {
   svg.innerHTML = '<g fill="none" stroke="' + ink + '" stroke-width="1.6">' + lines + '</g>';
   return svg;
 }
-async function search() {
+function search() {
   const query = $("#query").value.trim().replace(/^https:\/\/github.com\//, "").replace(/\/$/, "");
-  const current = ++generation;
-  if (/^[\w.-]+\/[\w.-]+$/.test(query)) return listing(query,kind).catch(failure);
+  if (/^[\w.-]+\/[\w.-]+$/.test(query)) {
+    listing(query,kind).catch(failure);
+    if (results?.kind !== kind) topics("", 1);
+  } else topics(query, 1);
+}
+async function topics(query, page) {
+  const current = {query,kind,page};
+  results = current;
   $("#cards").replaceChildren();
   $("#results").textContent = "Finding repositories…";
   $(".pager").hidden = true;
   try {
-    const items = await api("search", {query,kind,page});
-    if (current !== generation) return;
-    $("#results").textContent = !items.length ? "No repositories found" : query ? "Search results" : "Popular " + kind + "s";
+    const items = await api("search", current);
+    if (current !== results) return;
+    $("#results").textContent = !items.length ? "No repositories found" : query ? "Search results" : "Popular " + current.kind + "s";
     let index = 0;
     for (const {repo,description,stars} of items) {
       if (["spicetify/cli","spicetify/marketplace"].includes(repo)) continue;
@@ -269,7 +276,7 @@ async function search() {
       const heading = node("h3",slug.replace(/[-_]+/g," ").replace(/(^| )\w/g,c => c.toUpperCase()));
       heading.title = slug;
       const actions = node("div");
-      const action = button("↓ Download", () => listing(repo,kind),"download");
+      const action = button("↓ Download", () => listing(repo,current.kind),"download");
       actions.append(node("span","★ " + stars.toLocaleString()), action);
       card.append(cover(repo, index++),heading,node("small",owner),node("p",description || repo),actions);
       $("#cards").append(card);
@@ -279,25 +286,22 @@ async function search() {
     $("#next").disabled = items.length < 20 || page === 50;
     $("#page").textContent = "Page " + page;
   } catch (e) {
-    if (current !== generation) return;
+    if (current !== results) return;
     $("#results").textContent = "Catalog unavailable";
     $("#cards").append(node("p",e.message,"empty"));
   }
 }
-$("#search").onsubmit = event => { event.preventDefault(); page = 1; search(); };
-$("#prev").onclick = () => { page--; search(); tab("store"); };
-$("#next").onclick = () => { page++; search(); tab("store"); };
+$("#search").onsubmit = event => { event.preventDefault(); search(); };
+$("#prev").onclick = () => { topics(results.query, results.page - 1); tab("store"); };
+$("#next").onclick = () => { topics(results.query, results.page + 1); tab("store"); };
 for (const el of $$("[data-kind]")) el.onclick = () => {
   kind = el.dataset.kind;
   tab("store");
-  for (const b of $$("[data-kind]")) b.classList.toggle("chosen", el === b);
-  page = 1; search();
 };
 
 async function start() {
   await refresh();
   const target = window.frameElement?.dataset?.tab;
-  if (["store","library","themes"].includes(target)) tab(target);
-  if (!$("#store").hidden) search();
+  tab(["library","themes"].includes(target) ? target : "store");
 }
 start().catch(failure);

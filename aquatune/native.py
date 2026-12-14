@@ -31,6 +31,8 @@ def installed(store, title="Installed", runtime=None):
         runtime = engine.runtime_query(store)
     if runtime.get("timed_out"):
         title += " · Spotifast request timed out"
+    elif runtime.get("player_error"):
+        title += " · " + runtime["player_error"]
     p = store.read()
     rows = []
     for ticket, item in p.get("downloads", {}).items():

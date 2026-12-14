@@ -13,18 +13,17 @@
   const region = () => [".Root__main-view", '[data-testid="main-view-container"]', '[data-testid="main-view"]', '[role="main"]', "main"]
     .map(selector => document.querySelector(selector)).find(el => el?.clientHeight > 120);
   const marker = "aquatuneMarketplace";
-  function leave(forget = true) {
+  function leave(back = true) {
     if (!page) return;
+    const state = history.state;
+    if (back && state?.[marker] === activePage) {
+      setTimeout(() => { if (!page && history.state === state) history.back(); }, 0);
+    }
     host?.classList.remove("aquatune-view","aquatune-static");
     const cleanup = unmount;
     page.remove();
     page = host = frame = activePage = unmount = null;
     catalog.setAttribute("aria-pressed", "false");
-    if (forget && history.state?.[marker]) {
-      const state = {...history.state};
-      delete state[marker];
-      history.replaceState(state, "", location.href);
-    }
     if (typeof cleanup === "function") {
       try { cleanup(); } catch (error) { window.Spicetify.showNotification(error.message, true); }
     }
@@ -44,7 +43,8 @@
     }
     catalog.title = "AquaTune Marketplace";
     if (!viaHistory && history.state?.[marker] !== key) {
-      history.pushState({...history.state,[marker]:key}, "", location.href);
+      const method = history.state?.[marker] ? "replaceState" : "pushState";
+      history[method]({...history.state,[marker]:key}, "", location.href);
     }
     activePage = key;
     page = document.createElement("section");
@@ -104,7 +104,7 @@
   document.body.append(dock);
   function place() {
     syncControls();
-    if (page && (!page.isConnected || !history.state?.[marker])) leave();
+    if (page && (!page.isConnected || !history.state?.[marker])) leave(false);
     const match = [...document.querySelectorAll(homeCandidates)].find(el => {
       const box = el.getBoundingClientRect();
       return box.width > 0 && box.top >= 0 && box.top < 75;
@@ -271,7 +271,11 @@
   }
   dock.append(menu);
   document.addEventListener("pointerdown", e => { if (!dock.contains(e.target)) menu.open = false; });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") menu.open = false; });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (menu.open) menu.open = false;
+    else if (page) leave();
+  });
   syncControls();
   const update = window.AquaTuneBridge({send, read, root:menu, storage:localStorage, initial:read(),
     client:"spotify", mode:"web", pages, mount, overlayRoot:document.body});

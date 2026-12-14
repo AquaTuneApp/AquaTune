@@ -128,6 +128,71 @@ class Project(unittest.TestCase):
             market.install_source(str(dest), "Use this").files, {"main": self.script.read_bytes()}
         )
 
+    def test_install_selects_same_name_by_type_across_manifest_sources(self):
+        revision = "f" * 40
+        root = self.path / "clock"
+        raw = f"https://raw.githubusercontent.com/octo/set/{revision}/"
+        manifest = encode(
+            [{"name": "Clock", "main": "clock.js"}, {"name": "Clock", "schemes": "color.ini"}]
+        )
+        files = {"manifest.json": manifest, "clock.js": b"void 0", "color.ini": b"[Day]\nmain=123"}
+        for name, data in files.items():
+            write(root / name, data)
+        responses = {raw + name: data for name, data in files.items()}
+        responses["https://api.github.com/repos/octo/set/commits?sha=HEAD&per_page=1"] = encode(
+            [{"sha": revision}]
+        )
+        with patch.object(market, "download", side_effect=responses.__getitem__):
+            for source in (
+                str(root),
+                str(root / "manifest.json"),
+                "octo/set",
+                "https://github.com/octo/set",
+                f"https://github.com/octo/set/blob/{revision}/manifest.json",
+                raw + "manifest.json",
+            ):
+                with self.subTest(source=source):
+                    with self.assertRaisesRegex(Error, "--type"):
+                        self.cli("install", source, "--name", "Clock")
+                    self.cli("install", source, "--type", "theme", "--replace")
+                    self.assertEqual(self.store.read()["items"]["clock"]["schemes"], ["Day"])
+                    self.cli("install", source, "--type", "extension", "--name", "clock", "--replace")
+                    self.assertEqual(self.store.read()["items"]["clock"]["kind"], "extension")
+
+    def test_install_rejects_ignored_options_and_non_manifest_files(self):
+        theme = self.path / "Coral"
+        write(theme / "color.ini", b"[Pink]\nmain=abc")
+        module = self.path / "other.mjs"
+        write(module, b"export {}")
+        metadata = self.path / "package.json"
+        write(metadata, encode({"name": "Other", "main": self.script.name}))
+        with self.assertRaisesRegex(Error, "manifest.json"):
+            self.cli("install", str(metadata), "--enable")
+        for path in (theme, theme / "color.ini"):
+            with self.assertRaisesRegex(Error, "--enable"):
+                self.cli("install", str(path), "--enable")
+        sha = "1" * 40
+        with patch.object(market, "download", side_effect=AssertionError):
+            for source in (
+                str(self.script),
+                str(module),
+                str(theme),
+                str(theme / "color.ini"),
+                f"https://github.com/octo/set/blob/{sha}/other.js",
+                f"https://raw.githubusercontent.com/octo/set/{sha}/other.mjs",
+            ):
+                for name in ("Clock", ""):
+                    with self.subTest(source=source, name=name), self.assertRaisesRegex(Error, "--name"):
+                        self.cli("install", source, "--name", name)
+        self.assertFalse(self.store.root.exists())
+        write(theme / "manifest.json", encode({"name": "Coral", "schemes": "color.ini"}))
+        self.cli("install", str(theme))
+        self.cli("theme", "coral")
+        before = self.store.read()
+        with self.assertRaisesRegex(Error, "--enable"):
+            self.cli("install", str(theme), "--replace", "--enable")
+        self.assertEqual(self.store.read(), before)
+
     def test_manifest_paths(self):
         for bad in (
             "/etc/file.js",
@@ -394,6 +459,47 @@ class Project(unittest.TestCase):
         self.assertNotEqual(original, path.read_bytes())
         clients.spotify(self.store, self.apps, "restore")
         self.assertEqual(original, path.read_bytes())
+
+    def test_explicit_spotify_without_ui_defers_setup(self):
+        with patch.dict(os.environ, AQUATUNE_SPOTIFY_PATH=str(self.apps.parent)):
+            args = parser().parse_args(["--home", str(self.store.root), "setup"])
+            with redirect_stdout(io.StringIO()) as output:
+                execute(args)
+            self.assertIn("not found", output.getvalue())
+        self.assertIn("not found", self.cli("setup"))
+        self.assertFalse(self.store.root.exists())
+        archive = self.apps / "xpui.spa"
+        write(archive, b"corrupt")
+        with self.assertRaisesRegex(Error, "Invalid xpui"):
+            self.cli("setup")
+        self.assertEqual(archive.read_bytes(), b"corrupt")
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux file permissions")
+    def test_relative_spotify_paths_check_ancestors_above_the_working_directory(self):
+        share = self.path / ".local/share"
+        apps = share / "spotify/Apps"
+        apps.mkdir(parents=True)
+        for directory in (share.parent, share, apps.parent, apps):
+            directory.chmod(0o755)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(share)
+        (share / "redirect").symlink_to(apps.parent)
+        for target in (apps / "xpui.spa", apps / "xpui/index.html"):
+            if target.suffix == ".spa":
+                with ZipFile(target, "w") as archive:
+                    archive.writestr("index.html", "<body>Archive</body>")
+            else:
+                write(target, b"<body>Unpacked</body>")
+                target.parent.chmod(0o755)
+            original = target.read_bytes()
+            with self.assertRaisesRegex(Error, "private"):
+                clients.setup(self.store, "redirect")
+            for source in ("spotify", "spotify/Apps", apps.parent):
+                with self.subTest(source=source, target=target):
+                    self.assertIn("ready", clients.setup(self.store, source))
+                    clients.spotify(self.store, apps, "restore")
+                    self.assertEqual(target.read_bytes(), original)
+            target.unlink()
 
     def test_spotify_archive(self):
         self.local().save(self.store, enable=True)

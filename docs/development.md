@@ -36,6 +36,8 @@ AquaTune accepts GitHub repository names and direct GitHub blob or raw links. It
 
 Use repository-relative paths for scripts, schemes and CSS. In-player listings separate themes from extensions and require unique package names within each kind. Files hosted on GitHub Pages cannot be installed through a manifest.
 
+For a manifest that contains both a Clock extension and a Clock theme, use `aquatune install ./clock --type extension --name Clock` or `aquatune install ./clock --type theme --name Clock`. The same selectors work with repositories and manifest links. Omit `--name` if only one entry matches the type.
+
 ```js
 const {Player, Playbar, showNotification} = Spicetify;
 new Playbar.Button("Track time", "clock", () => {

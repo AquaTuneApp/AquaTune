@@ -87,28 +87,25 @@ def fast_name():
     return "spotifast.exe" if sys.platform == "win32" else "spotifast"
 
 
+def spotify_apps(path):
+    path = path.absolute()
+    return path if path.name == "Apps" else path / "Apps"
+
+
 def spotify_root(explicit=None):
     if explicit:
-        path = Path(explicit).expanduser()
-        try:
-            path.lstat()
-        except FileNotFoundError:
-            return None
-        return path
-    if sys.platform == "win32":
+        candidates = [Path(explicit).expanduser()]
+    elif sys.platform == "win32":
         candidates = [config_dir() / "Spotify"]
         if os.environ.get("LOCALAPPDATA"):
             candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Spotify")
     else:
         candidates = [Path.home() / ".local/share/spotify", config_dir() / "Spotify"]
-    return next(
-        (
-            p
-            for p in candidates
-            if (p / "Apps/xpui.spa").is_file() or (p / "Apps/xpui/index.html").is_file()
-        ),
-        None,
-    )
+    for path in candidates:
+        apps = spotify_apps(path)
+        if (apps / "xpui.spa").is_file() or (apps / "xpui/index.html").is_file():
+            return path
+    return None
 
 
 def fast_config(explicit=None):
@@ -330,7 +327,7 @@ def pack(data, files):
 
 
 def private_spotify(target, apps):
-    if target.absolute() != target.resolve():
+    if target != target.resolve():
         return False
     if sys.platform == "win32":
         from .windows import private_path
@@ -353,7 +350,7 @@ def spotify(store, path, action, *, refresh=False):
         raise Error("Spotify Desktop not found. Pass --spotify-path /path/to/spotify")
     if action != "backup" and running("Spotify.exe" if sys.platform == "win32" else "spotify"):
         raise Error("Quit Spotify (including its tray icon) before changing its interface")
-    apps = path if path.name == "Apps" else path / "Apps"
+    apps = spotify_apps(path)
     folder = apps / "xpui"
     unpacked = (folder / "index.html").is_file()
     root, name = (folder, "index.html") if unpacked else (apps, "xpui.spa")

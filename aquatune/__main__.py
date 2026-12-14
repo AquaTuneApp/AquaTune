@@ -58,6 +58,9 @@ def parser():
     )
     install.add_argument("source")
     install.add_argument("--name", help="entry name for a multi-item manifest")
+    install.add_argument(
+        "--type", choices=["extension", "theme"], help="select a manifest entry by kind"
+    )
     install.add_argument("--ref", help="pin a GitHub commit or branch")
     install.add_argument("--sha256", help="check an extension's expected digest")
     install.add_argument(
@@ -163,7 +166,7 @@ def execute(args):
             for entry in entries:
                 print(f"{entry['kind']}\t{entry['name']}\t{entry.get('description', '')}")
     elif cmd == "install":
-        pkg = market.install_source(args.source, args.name, args.ref)
+        pkg = market.install_source(args.source, args.name, args.ref, kind=args.type)
         if args.sha256 is not None and pkg.meta["files"].get("main") != args.sha256.lower():
             raise Error("SHA-256 mismatch. No changes made.")
         key = pkg.save(store, replace=args.replace, enable=args.enable)

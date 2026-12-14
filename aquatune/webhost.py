@@ -57,8 +57,10 @@ def run(store, args):
     pending = None
     ready = False
     started = False
+    refresh = False
 
     def message(_, value):
+        nonlocal refresh
         if view.get_uri() != base or not value.is_string():
             return
         raw = value.to_string()
@@ -67,6 +69,9 @@ def run(store, args):
         try:
             msg = json.loads(raw)
             action, argument = msg["action"], msg.get("value")
+            if action == "refresh":
+                refresh = True
+                return
             command(action, argument)
             commands.put_nowait((action, argument))
         except (ValueError, KeyError, TypeError, Full, Error):
@@ -88,7 +93,7 @@ def run(store, args):
         if stage == webkit.LoadEvent.FINISHED and view.get_uri() == base:
             ready = True
 
-    def poll():
+    def poll(for_action):
         if args.owner and not Path(f"/proc/{args.owner}/exe").exists():
             return None
         profile = store.read()
@@ -106,7 +111,7 @@ def run(store, args):
                 break
             except Error:
                 pass
-        return player.read(), runtime.config(profile)
+        return player.read(), runtime.config(profile), for_action
 
     def failed(widget, result, _):
         try:
@@ -119,11 +124,12 @@ def run(store, args):
             widget.load_plain_text("The extension did not start. Try reopening it from Marketplace.")
 
     def tick():
-        nonlocal pending, started
+        nonlocal pending, started, refresh
         if not ready:
             return True
         if pending is None:
-            pending = executor.submit(poll)
+            pending = executor.submit(poll, refresh)
+            refresh = False
         if not pending.done():
             return True
         result = pending.result()
@@ -131,9 +137,11 @@ def run(store, args):
         if result is None:
             loop.quit()
             return False
-        state, config = result
+        state, config, _ = result
         if started:
             code = "window.updatePlayer(..." + json.dumps(result) + ");"
+        elif state.get("error"):
+            code = "document.getElementById('title').textContent=" + json.dumps(state["error"])
         else:
             payload = json.dumps([item, config, state, palette])
             code = (

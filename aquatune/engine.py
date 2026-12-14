@@ -177,7 +177,7 @@ def run(store, args):
                 current = store.path.stat().st_mtime_ns if store.path.exists() else 0
                 state = None
                 if current != profile_time:
-                    profile_time, profile = current, store.read()
+                    profile = store.read()
                     config = runtime.config(profile)
                     hashes = {
                         k: (
@@ -206,16 +206,20 @@ def run(store, args):
                             script = store.get(item["files"]["main"]).decode("utf-8-sig")
                             if state is None:
                                 state = player.read(deadline=deadline)
+                            if state.get("error"):
+                                continue
                             contexts[key] = Extension(
                                 store, key, script, state, source=item["source"], config=config
                             )
                         except Exception as exc:
                             contexts.pop(key, None)
                             report[key] = {"note": str(exc)[:240]}
-                if contexts and state is None:
-                    state = player.read(deadline=deadline)
+                    if state is None or not state.get("error"):
+                        profile_time = current
                 for key, plugin in list(contexts.items()):
-                    if time.monotonic() >= deadline:
+                    if state is None and time.monotonic() < deadline:
+                        state = player.read(deadline=deadline)
+                    if state is None or state.get("error") or time.monotonic() >= deadline:
                         break
                     try:
                         control = request.get("control") if request.get("key") == key else None
@@ -223,6 +227,7 @@ def run(store, args):
                         for cmd in result.pop("commands", []):
                             if time.monotonic() >= deadline:
                                 break
+                            state = None
                             try:
                                 player.control(cmd["action"], cmd.get("value"), deadline=deadline)
                             except Error as exc:
@@ -236,6 +241,8 @@ def run(store, args):
                         reply = {"running": True, "items": report}
                         if time.monotonic() >= deadline:
                             reply["timed_out"] = True
+                        elif state and state.get("error"):
+                            reply["player_error"] = state["error"]
                         try:
                             conn.sendall(encode(reply))
                         except OSError:

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Small, host-neutral surface for classic Spicetify extensions.
-window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, config = {},
+window.AquaTuneBridge = function ({send, read, dispatch, root, storage, initial = {}, config = {},
   client = "spotify", mode = "web", pages, mount, overlayRoot = root, onError}) {
   if (window.Spicetify || window.AquaTune) throw Error("Another customization runtime is active");
   let state = {};
@@ -102,6 +102,11 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
     if (state.volume !== old.volume) emit("onvolumechange", state.volume);
   }
 
+  function invoke(action) {
+    if (dispatch) return dispatch(action);
+    if (read) update(read());
+    action();
+  }
   class Item {
     constructor(name, active, click, icon) {
       this.element = element("button");
@@ -117,8 +122,7 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
       this.element.onclick = e => this.invoke(this, e);
     }
     invoke(...args) {
-      if (read) update(read());
-      this.onClick?.(...args);
+      invoke(() => this.onClick?.(...args));
     }
     set name(value) { this.element.textContent = value; this.element.title = value; }
     get name() { return this.element.textContent; }
@@ -305,8 +309,9 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
       event.metaKey && "meta", event.key === " " ? "space" : event.key.replace(/^Arrow/, "")].filter(Boolean);
     const combo = normalize(keys.join("+"));
     if (!bindings.has(combo)) return;
-    if (read) update(read());
-    if (bindings.get(combo)?.(event, combo) === false) event.preventDefault();
+    invoke(() => {
+      if (bindings.get(combo)?.(event, combo) === false) event.preventDefault();
+    });
   }
   document.addEventListener("keydown", onKey);
 
@@ -377,7 +382,10 @@ window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, conf
   Player.addEventListener("songchange", () => { if (!selection) renderContext(); });
   document.addEventListener("contextmenu", event => {
     const anchor = event.target?.closest?.("a[href], [data-uri]");
-    const uri = parseURI(anchor?.dataset.uri || anchor?.href);
+    const local = anchor?.origin === location.origin && anchor?.pathname?.match(/\/(track|episode)\/([a-zA-Z0-9]+)/);
+    const uri = parseURI(anchor?.dataset.uri) ||
+      parseURI(local ? "spotify:" + local[1] + ":" + local[2] : anchor?.href) ||
+      parseURI(event.target?.closest?.("[data-uri]")?.dataset.uri);
     if (!uri || !context.size) return dismissContext();
     setTimeout(() => {
       selection = {uris:[uri.toURI()], target:document.querySelector('[role="menu"]') || root};
