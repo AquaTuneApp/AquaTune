@@ -61,7 +61,7 @@ const localStorage = {getItem:k=>memory.get(String(k))??null,
   removeItem(k){ memory.delete(String(k)); dirty=true; }};
 Object.assign(globalThis,{setInterval,setTimeout,clearInterval,clearTimeout,localStorage});
 const errors = [];
-const update = AquaTuneBridge({initial:initialPlayer,root:document.body,storage:localStorage,
+const update = AquaTuneBridge({initial:initialPlayer,config:initialConfig,root:document.body,storage:localStorage,
   onError:message => { if (errors.length < 8) errors.push(message.slice(0,240)); },
   client:"spotifast", mode:"native",
   send:(action,value)=>output.push({action,value})});

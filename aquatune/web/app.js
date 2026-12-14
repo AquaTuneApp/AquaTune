@@ -173,10 +173,7 @@ async function dialogRequest(title, action) {
   }
 }
 async function inspect(input) {
-  const item = await dialogRequest("Downloading…", async () => {
-    if (input.file) input = {name:input.file.name,code:await input.file.text()};
-    return api("inspect", input);
-  });
+  const item = await dialogRequest("Downloading…", () => api("inspect",input));
   if (item) promptInstall(item);
   await refresh();
 }
@@ -229,7 +226,6 @@ $("#file").onchange = async e => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
-  if (file.size > 4 * 1024 * 1024) return notify("Choose a .js file under 4 MiB");
   try { await inspect({file}); } catch (err) { failure(err); }
 };
 
@@ -273,10 +269,7 @@ async function search() {
       const heading = node("h3",slug.replace(/[-_]+/g," ").replace(/(^| )\w/g,c => c.toUpperCase()));
       heading.title = slug;
       const actions = node("div");
-      const existing = Object.values(profile.items).find(i => i.kind === kind && i.source.toLowerCase() === repo.toLowerCase() &&
-        i.name.toLowerCase().replace(/ +/g,"-") === slug.toLowerCase());
-      const action = existing ? button("Installed", () => tab("library"), "active") :
-        button("↓ Download", () => listing(repo,kind),"download");
+      const action = button("↓ Download", () => listing(repo,kind),"download");
       actions.append(node("span","★ " + stars.toLocaleString()), action);
       card.append(cover(repo, index++),heading,node("small",owner),node("p",description || repo),actions);
       $("#cards").append(card);

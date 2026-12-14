@@ -7,6 +7,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,6 +33,9 @@ class WindowsIntegration(unittest.TestCase):
         return mock.start()
 
     def test_client_discovery(self):
+        missing = self.base / "Missing Spotify"
+        self.assertIn("not found", clients.setup(self.store, str(missing)))
+        self.assertFalse(missing.exists())
         (self.roaming / "Spotify/Apps").mkdir(parents=True)
         archive = self.local / "Spotify/Apps/xpui.spa"
         archive.parent.mkdir(parents=True)
@@ -70,6 +74,9 @@ class WindowsIntegration(unittest.TestCase):
         menu = self.base / "Menu"
         write(stage / "aquatune.exe", b"new cli")
         write(stage / "runtime/library.dll", b"new library")
+        for name in windows.LINKS:
+            write(stage.parent / "Shortcuts" / name, b"new shortcut")
+        integrate = self._enter(patch.object(windows, "integrate"))
         existing = app / "runtime/library.dll"
         write(existing, b"foreign")
         with self.assertRaises(Error):
@@ -86,7 +93,21 @@ class WindowsIntegration(unittest.TestCase):
         self.assertEqual(list(app.iterdir()), [])
         link.unlink()
         windows.deploy(stage, app, menu, False)
+        integrate.assert_called_once_with(app, True)
+        receipt = app / windows.RECEIPT
+        initial = receipt.read_bytes()
         write(stage / "aquatune.exe", b"update")
+        for error in (OSError, KeyboardInterrupt):
+            integrate.side_effect = error
+            with self.assertRaises(error):
+                windows.deploy(stage, app, menu, True)
+            self.assertEqual((app / "aquatune.exe").read_bytes(), b"new cli")
+            with self.assertRaises(error):
+                windows.remove(app, menu)
+            self.assertEqual(receipt.read_bytes(), initial)
+            self.assertEqual(existing.read_bytes(), b"new library")
+            self.assertEqual(link.read_bytes(), b"new shortcut")
+        integrate.side_effect = None
         windows.deploy(stage, app, menu, True)
         self.assertEqual((app / "aquatune.exe").read_bytes(), b"update")
         write(existing, b"manual change")
@@ -157,7 +178,10 @@ class WindowsIntegration(unittest.TestCase):
             second = native.page(self.store, args, again)["rows"][1]
             self.assertNotIn("offline", second["detail"])
             self.assertEqual(control.call_count, 2)
-            control.assert_called_with("next", None)
+            self.assertEqual(control.call_args.args, ("next", None))
+            self.assertLessEqual(
+                control.call_args.kwargs["deadline"], time.monotonic() + engine.QUERY_TIMEOUT
+            )
         finally:
             alive.clear()
             thread.join(2)

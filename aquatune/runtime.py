@@ -1,9 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Browser-side compatibility layer for Spotify and the native web extension host."""
 
+from . import __version__
 from .core import resource
 
 LIBRARIES = ("react", "react-dom", "react-dom-server-legacy.browser")
+
+
+def config(profile):
+    items = profile["items"]
+    theme = items.get(profile["theme"], {})
+    return {
+        "version": __version__,
+        "current_theme": theme.get("name", profile["theme"]),
+        "color_scheme": profile["scheme"] or next(iter(theme.get("schemes", [])), ""),
+        "extensions": [
+            item["name"] for item in items.values() if item["kind"] == "extension" and item["enabled"]
+        ],
+        "custom_apps": [],
+    }
 
 
 def browser():

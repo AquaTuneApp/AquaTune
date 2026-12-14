@@ -27,8 +27,9 @@ if ($Setup.ExitCode -eq 3) {
 if ($Setup.ExitCode -ne 0) {
     throw "AquaTune setup exited with code $($Setup.ExitCode). Close the player and retry."
 }
-$Bin = Join-Path $env:LOCALAPPDATA 'Programs\AquaTune'
-$Cli = Join-Path $Bin 'aquatune.exe'
+$Root = Join-Path $env:LOCALAPPDATA 'Programs\AquaTune'
+$Bin = Join-Path $Root 'bin'
+$Cli = Join-Path $Root 'aquatune.exe'
 if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) {
     throw "The installer did not create $Cli"
 }

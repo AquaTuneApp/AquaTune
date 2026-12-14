@@ -210,14 +210,14 @@ def execute(args):
 
 def main():
     if sys.platform == "win32" and sys.argv[1:2] == ["_integrate"]:
-        from .windows import deploy, integrate
+        from .windows import deploy, remove
 
         if Path(sys.executable).name.lower() != "aquatune.exe":
             return 1
         if len(sys.argv) == 6 and sys.argv[2] == "deploy":
             deploy(Path(sys.executable).parent, Path(sys.argv[3]), Path(sys.argv[4]), sys.argv[5] == "1")
-        elif len(sys.argv) == 4 and sys.argv[2] in ("install", "remove"):
-            integrate(sys.argv[2] == "install", Path(sys.argv[3]))
+        elif len(sys.argv) == 5 and sys.argv[2] == "remove":
+            remove(Path(sys.argv[3]), Path(sys.argv[4]))
         else:
             return 1
         return 0

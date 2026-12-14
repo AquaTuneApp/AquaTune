@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Empty, Full, Queue
 
-from . import __version__, runtime, themes
+from . import runtime, themes
 from .core import Error, resource, storage_id
 from .player import Player, command
 
@@ -91,7 +91,8 @@ def run(store, args):
     def poll():
         if args.owner and not Path(f"/proc/{args.owner}/exe").exists():
             return None
-        current = store.read()["items"].get(args.id, {})
+        profile = store.read()
+        current = profile["items"].get(args.id, {})
         if (
             not current.get("enabled")
             or current.get("files") != item["files"]
@@ -105,7 +106,7 @@ def run(store, args):
                 break
             except Error:
                 pass
-        return player.read()
+        return player.read(), runtime.config(profile)
 
     def failed(widget, result, _):
         try:
@@ -125,15 +126,16 @@ def run(store, args):
             pending = executor.submit(poll)
         if not pending.done():
             return True
-        state = pending.result()
+        result = pending.result()
         pending = None
-        if state is None:
+        if result is None:
             loop.quit()
             return False
+        state, config = result
         if started:
-            code = "window.updatePlayer(" + json.dumps(state) + ");"
+            code = "window.updatePlayer(..." + json.dumps(result) + ");"
         else:
-            payload = json.dumps([item, __version__, state, palette])
+            payload = json.dumps([item, config, state, palette])
             code = (
                 runtime.browser()
                 + "\n"

@@ -5,14 +5,13 @@ import csv
 import ctypes
 import ntpath
 import os
-import shutil
 import subprocess
-import sys
+from contextlib import ExitStack, suppress
 from ctypes import wintypes
 from pathlib import Path
-from zipfile import ZipFile, is_zipfile
 
-from .core import Error, digest, encode, read_json, write
+from . import __version__
+from .core import Error, digest, encode, read_json, replace_files
 
 
 def running(name):
@@ -63,101 +62,133 @@ def check_path(path):
 def check_files(folder, files):
     for name, expected in files.items():
         path = folder / name
-        if not path.is_relative_to(folder) or ".." in path.parts:
+        if not path.is_relative_to(folder) or ".." in path.parts or Path(name).anchor:
             raise Error("Invalid installation record")
         check_path(path)
-        if path.exists() and (not path.is_file() or digest(path.read_bytes()) != expected):
+        if path.exists() and (
+            not path.is_file() or path.stat().st_nlink != 1 or digest(path.read_bytes()) != expected
+        ):
             raise Error(f"File changed outside AquaTune: {path}")
 
 
-def deploy(source, folder, menu, registered):
+def inventory(folder, menu, registered):
     check_path(folder / RECEIPT)
     check_path(menu)
+    if not registered:
+        if folder.exists() and any(folder.iterdir()):
+            raise Error(f"Unmanaged installation at {folder}")
+        return {}, {}
     record = read_json(folder / RECEIPT, {})
-    archive = folder / "aquatune.pyz"
-    legacy = False
-    if registered and not record and is_zipfile(archive) and (folder / "Uninstall.exe").is_file():
-        with ZipFile(archive) as current:
-            legacy = {"aquatune/__main__.py", "aquatune/clients.py", "aquatune/__init__.py"} <= set(
-                current.namelist()
-            )
-    if folder.exists() and any(folder.iterdir()) and not (registered and (legacy or record)):
-        raise Error(f"Unmanaged installation at {folder}")
-    owned = record.get("files", {})
-    links = record.get("links", {})
-    check_files(folder, owned)
+    files, links = record.get("files"), record.get("links")
+    if not isinstance(files, dict) or not files or not isinstance(links, dict) or links.keys() - LINKS:
+        raise Error(f"Missing or invalid AquaTune installation record at {folder}")
+    check_files(folder, files)
     check_files(menu, links)
-    names = [p.relative_to(source) for p in source.rglob("*") if p.is_file()]
-    for name in [*names, Path("Uninstall.exe")]:
-        path = folder / name
-        check_path(path)
-        if path.exists() and (
-            not path.is_file() or path.stat().st_nlink != 1 or not (legacy or str(name) in owned)
-        ):
-            raise Error(f"Unmanaged file at {path}")
-    for name in LINKS:
-        path = menu / name
-        check_path(path)
-        if path.exists() and (not registered or not path.is_file()):
-            raise Error(f"Unmanaged shortcut at {path}")
-        if not path.exists():
-            links[name] = None
-    for name in names:
-        dest = folder / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source / name, dest)
-    write(
-        folder / RECEIPT,
-        encode({"files": {str(n): digest((source / n).read_bytes()) for n in names}, "links": links}),
+    return files, links
+
+
+def deploy(source, folder, menu, registered):
+    owned, links = inventory(folder, menu, registered)
+    files = {str(p.relative_to(source)): p for p in source.rglob("*") if p.is_file()}
+    shortcuts = {name: source.parent / "Shortcuts" / name for name in LINKS}
+    changes = {}
+    for root, previous, payload in ((folder, owned, files), (menu, links, shortcuts)):
+        for name, src in payload.items():
+            path = root / name
+            check_path(path)
+            if path.exists() and name not in previous:
+                raise Error(f"Unmanaged file at {path}")
+            changes[path] = src.read_bytes()
+    changes[folder / RECEIPT] = encode(
+        {
+            "files": {name: digest(changes[folder / name]) for name in files},
+            "links": {name: digest(changes[menu / name]) for name in shortcuts},
+        }
     )
+    with replace_files(changes):
+        integrate(folder, True)
 
 
-def integrate(install, menu):
+def remove(folder, menu):
+    files, links = inventory(folder, menu, True)
+    paths = [folder / name for name in files] + [menu / name for name in links] + [folder / RECEIPT]
+    for path in paths:
+        if path.exists():
+            with path.open("r+b"):
+                pass
+    with replace_files(dict.fromkeys(paths)):
+        integrate(folder, False)
+    directories = {p for path in paths for p in path.parents if p.is_relative_to(folder)}
+    for directory in sorted(directories, reverse=True):
+        with suppress(OSError):
+            directory.rmdir()
+
+
+def integrate(root, install):
     import winreg
 
-    root = Path(sys.executable).parent
-    folder = str(root)
-    receipt = root / RECEIPT
-    check_path(receipt)
-    record = read_json(receipt)
-    if install:
-        record["files"]["Uninstall.exe"] = digest((root / "Uninstall.exe").read_bytes())
-        record["links"] = {name: digest((menu / name).read_bytes()) for name in record["links"]}
-        write(receipt, encode(record))
-    else:
-        check_files(root, record["files"])
-        check_files(menu, record["links"])
     flags = winreg.KEY_READ | winreg.KEY_WRITE
+    registration = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AquaTune"
     with (
         winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, "Environment", 0, flags) as env,
         winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, r"Software\AquaTune", 0, flags) as state,
+        winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, registration, 0, flags) as app,
+        ExitStack() as rollback,
     ):
+
+        def change(key, name, value, kind=winreg.REG_SZ):
+            try:
+                old, original_kind = winreg.QueryValueEx(key, name)
+            except FileNotFoundError:
+                if value is None:
+                    return
+                rollback.callback(winreg.DeleteValue, key, name)
+            else:
+                rollback.callback(winreg.SetValueEx, key, name, 0, original_kind, old)
+            if value is None:
+                winreg.DeleteValue(key, name)
+            else:
+                winreg.SetValueEx(key, name, 0, kind, value)
+
         try:
             value, kind = winreg.QueryValueEx(env, "Path")
         except FileNotFoundError:
             value, kind = "", winreg.REG_EXPAND_SZ
         if kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
             raise ValueError("Unsupported registry type for the user PATH")
-        if not install:
-            try:
-                if Path(winreg.QueryValueEx(state, "AddedPath")[0]) != root:
-                    folder = None
-            except FileNotFoundError:
-                folder = None
-        updated = user_path(value, folder, install) if folder else value
+        try:
+            added = Path(winreg.QueryValueEx(state, "AddedPath")[0])
+        except FileNotFoundError:
+            added = None
+        cli = root / "bin"
+        updated = value
+        if added == root or (added == cli and not install):
+            updated = user_path(updated, str(added), False)
+            change(state, "AddedPath", None)
+        if install:
+            new = user_path(updated, str(cli), True)
+            if new != updated:
+                change(state, "AddedPath", str(cli))
+            updated = new
         if updated != value:
             if len(updated) >= 32767:
                 raise ValueError("The user PATH is too long")
-            winreg.SetValueEx(env, "Path", 0, kind, updated)
-            if install:
-                winreg.SetValueEx(state, "AddedPath", 0, winreg.REG_SZ, folder)
-        if not install and folder:
-            winreg.DeleteValue(state, "AddedPath")
-    if not install:
-        for name in LINKS:
-            if name in record["links"]:
-                (menu / name).unlink(missing_ok=True)
-    # Notify Explorer so new terminals can find the CLI.
+            change(env, "Path", updated, kind)
+        fields = {
+            "DisplayName": "AquaTune",
+            "Publisher": "AquaTuneApp",
+            "DisplayVersion": __version__,
+            "DisplayIcon": str(root / "aquatune.exe"),
+            "InstallLocation": str(root),
+            "UninstallString": f'"{root / "Uninstall.exe"}"',
+            "NoModify": 1,
+            "NoRepair": 1,
+        }
+        for name, data in fields.items():
+            change(
+                app, name, data if install else None, winreg.REG_DWORD if data == 1 else winreg.REG_SZ
+            )
+        rollback.pop_all()
     ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 2, 3000, None)
 
 

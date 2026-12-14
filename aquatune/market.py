@@ -154,7 +154,7 @@ def parse(data):
 
 
 def listing(repo, ref=None, kind=None):
-    sha = pin(repo, ref or "HEAD")
+    sha = pin(repo, "HEAD" if ref is None else ref)
     entries = parse(raw(repo, sha, "manifest.json"))
     if kind is not None:
         entries = [entry for entry in entries if entry["kind"] == kind]
@@ -272,15 +272,39 @@ def direct(path):
 
 def remote(repo, name=None, ref=None, direct_path=None, manifest_sha=None, kind=None):
     repo_id(repo)
-    if direct_path:
-        revision = pin(repo, ref or "HEAD")
+    if direct_path is not None:
+        revision = pin(repo, ref)
         entry = direct(direct_path)
     else:
         revision, entries = listing(repo, manifest_sha or ref, kind)
         entry = choose(entries, name)
-        if entry.get("branch") and not ref:
+        if entry.get("branch") and ref is None:
             revision = pin(repo, entry["branch"])
     return collect(entry, repo, revision, lambda path: raw(repo, revision, path))
+
+
+def file_ref(repo, parts):
+    if re.fullmatch("[0-9a-f]{40}", parts[0]):
+        return parts[0], "/".join(parts[1:])
+    namespaces = ("heads", "tags")
+    if parts[0] == "refs":
+        if len(parts) < 4 or parts[1] not in namespaces:
+            raise Error("Expected a refs/heads or refs/tags file URL")
+        namespaces = (parts[1],)
+        parts = parts[2:]
+    path = relative("/".join(parts))
+    matches = []
+    for namespace in namespaces:
+        prefix = namespace + "/" + parts[0]
+        refs = json.loads(download(f"{API}/repos/{repo}/git/matching-refs/{quote(prefix)}"))
+        qualified = f"refs/{namespace}/{path}"
+        for item in refs:
+            ref = item["ref"]
+            if qualified.startswith(ref + "/"):
+                matches.append((ref, qualified[len(ref) + 1 :]))
+    if len(matches) != 1:
+        raise Error("Missing or ambiguous GitHub ref. Use a full commit in the file URL.")
+    return matches[0]
 
 
 def install_source(source, name=None, ref=None):
@@ -295,18 +319,17 @@ def install_source(source, name=None, ref=None):
             raise Error("Use a GitHub repository, blob link or raw file link")
         if len(parts) < 4:
             raise Error("Expected a full GitHub file URL")
-        if parts[2:4] in (["refs", "heads"], ["refs", "tags"]):
-            del parts[2:4]
-            if len(parts) < 4:
-                raise Error("Expected a ref and a file name")
-        path = "/".join(parts[3:])
-        return remote(
-            "/".join(parts[:2]), name, ref or parts[2], None if path == "manifest.json" else path
-        )
+        repo = repo_id("/".join(parts[:2]))
+        revision, path = file_ref(repo, parts[2:])
+        if ref is not None and ref != revision:
+            raise Error("--ref conflicts with the GitHub file URL")
+        return remote(repo, name, revision, None if path == "manifest.json" else path)
     path = Path(source).expanduser()
-    if not path.exists():
+    if ref is not None or not path.exists():
         if re.fullmatch(REPO, source):
             return remote(source, name, ref)
+        if ref is not None:
+            raise Error("--ref requires a GitHub repository")
         raise Error(f"File not found: {source}")
     root = (path if path.is_dir() else path.parent).resolve()
     if path.is_file() and path.suffix.lower() in (".js", ".mjs"):

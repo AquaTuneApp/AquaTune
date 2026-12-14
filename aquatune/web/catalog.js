@@ -10,15 +10,28 @@ window.AquaTuneCatalog = (() => {
   const check = (condition, message) => { if (!condition) throw Error(message); };
   const repoPattern = /^[a-zA-Z0-9_-][\w.-]*\/[a-zA-Z0-9_-][\w.-]*$/;
   const token = () => crypto.randomUUID();
+  const maxFile = 4 * 1024 * 1024;
+  const decode = bytes => new TextDecoder("utf-8",{fatal:true}).decode(bytes);
   const hash = async data => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),
     n => n.toString(16).padStart(2,"0")).join("");
   async function get(url) {
     const r = await fetch(url,{credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
       signal: AbortSignal.timeout(18000)});
     check(r.ok, "GitHub HTTP " + r.status + (r.status === 403 ? " · Check your request limit" : ""));
-    const bytes = await r.arrayBuffer();
-    check(bytes.byteLength < 4194304,"Package exceeds 4 MiB");
-    return {text:new TextDecoder("utf-8",{fatal:true}).decode(bytes),bytes};
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of r.body) {
+      size += chunk.byteLength;
+      check(size <= maxFile,"Package exceeds 4 MiB");
+      chunks.push(chunk);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk,offset);
+      offset += chunk.byteLength;
+    }
+    return {text:decode(bytes),bytes};
   }
   const github = async path => JSON.parse((await get("https://api.github.com/" + path)).text);
   async function pin(repo, branch = "HEAD") {
@@ -87,12 +100,14 @@ window.AquaTuneCatalog = (() => {
   async function inspect(input) {
     let entry, revision, source = input.repo;
     const files = {}, content = {}, notes = [];
-    if ("code" in input) {
-      check(/\.m?js$/i.test(input.name),"Select a JavaScript file");
-      source = input.name;
-      entry = {kind:"extension",name:input.name.replace(/\.m?js$/i,""), main:input.name};
-      content.main = input.code;
-      files.main = await hash(new TextEncoder().encode(input.code));
+    if (input.file) {
+      source = input.file.name;
+      check(/\.m?js$/i.test(source),"Select a JavaScript file");
+      check(input.file.size <= maxFile,"Package exceeds 4 MiB");
+      entry = {kind:"extension",name:source.replace(/\.m?js$/i,""), main:source};
+      const bytes = await input.file.arrayBuffer();
+      content.main = decode(bytes);
+      files.main = await hash(bytes);
     } else {
       const catalog = await listing(input.repo,input.kind,input.revision);
       entry = catalog.entries.find(e => e.name === input.name);
@@ -105,12 +120,12 @@ window.AquaTuneCatalog = (() => {
         const suffix = {main:/\.m?js$/i, schemes:/\.ini$/i, usercss:/\.css$/i}[k];
         check(typeof entry[k] === "string" && suffix.test(entry[k]),"Invalid " + k + " file");
         const {text,bytes} = await file(input.repo,revision,entry[k]);
-        check(!/^\s*<(?:html|!doctype)/i.test(text),"Unexpected HTML file");
         content[k] = text;
         files[k] = await hash(bytes);
       }
       if (entry.include) notes.push("Theme scripts require separate installation.");
     }
+    check(!Object.values(content).some(text => /^\s*<(?:html|!doctype)/i.test(text)),"Unexpected HTML file");
     if (content.main) {
       if (/\bimport\s*\(/.test(content.main)) notes.push("Downloads additional code at runtime. The checksum covers only the loader.");
       if (source.toLowerCase() === "spikerko/spicy-lyrics") notes.push("Spicy Lyrics may require a Spotify session API unavailable in AquaTune. The author requests consent before use.");
@@ -132,9 +147,12 @@ window.AquaTuneCatalog = (() => {
   function profile(data) {
     const items = {...data.items,...base.items};
     for (const [key,override] of Object.entries(data.overrides)) {
-      if (!base.items[key]?.identity || override?.identity !== base.items[key].identity) continue;
-      if (override.enabled === null) delete items[key];
-      else items[key] = {...items[key],enabled:override.enabled};
+      if (!Object.hasOwn(base.items,key)) continue;
+      const denied = override === false || override === null;
+      if (!denied && (!base.items[key].identity || override?.identity !== base.items[key].identity)) continue;
+      const enabled = denied ? override : override.enabled;
+      if (enabled === null) delete items[key];
+      else items[key] = {...items[key],enabled};
     }
     const selected = data.theme;
     const local = Object.hasOwn(base.builtins, selected) || (items[selected]?.kind === "theme" &&

@@ -192,10 +192,9 @@
     const mode = button.dataset.repeatMode;
     if (["off","context","track"].includes(mode)) return mode;
     const label = button.ariaLabel || "";
-    if (/^enable repeat one$/i.test(label)) return "context";
-    if (/^disable repeat$/i.test(label)) return "track";
-    if (/^enable repeat$/i.test(label)) return "off";
-    if (active(button)) return /\b(one|track)\b/i.test(label) ? "track" : "context";
+    if (/^(enable repeat one|context)$/i.test(label)) return "context";
+    if (/^(disable repeat|repeat one|track)$/i.test(label)) return "track";
+    if (/^(enable repeat|off)$/i.test(label)) return "off";
     if (["aria-pressed","aria-checked"].some(k => button.getAttribute(k) === "false")) return "off";
   }
   async function setRepeat(mode) {
@@ -274,7 +273,7 @@
   document.addEventListener("pointerdown", e => { if (!dock.contains(e.target)) menu.open = false; });
   document.addEventListener("keydown", e => { if (e.key === "Escape") menu.open = false; });
   syncControls();
-  const update = window.AquaTuneBridge({send, root:menu, storage:localStorage, initial:read(),
+  const update = window.AquaTuneBridge({send, read, root:menu, storage:localStorage, initial:read(),
     client:"spotify", mode:"web", pages, mount, overlayRoot:document.body});
   window.AquaTuneBrowser(window.AquaTuneProfile.version);
   setInterval(() => update(read()), 400);

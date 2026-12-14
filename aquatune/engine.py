@@ -6,15 +6,18 @@ import os
 import secrets
 import socket
 import sys
+import time
 from pathlib import Path
 
-from . import clients
+from . import clients, runtime
 from .core import Error, encode, read_json, resource, storage_id, write
-from .player import Player
+from .player import COMMAND_TIMEOUT, URI_TIMEOUT, Player
+
+QUERY_TIMEOUT = 2 * COMMAND_TIMEOUT + URI_TIMEOUT + 1
 
 
 class Extension:
-    def __init__(self, store, key, code, state, *, source):
+    def __init__(self, store, key, code, state, *, source, config=None):
         if sys.platform != "win32":
             root = Path.home() / ".local/share/aquatune"
             if Path(sys.argv[0]).resolve() == (root / "desktop/aquatune").resolve():
@@ -36,9 +39,15 @@ class Extension:
         self.ctx.set("initialStorage", self.ctx.parse_json(json.dumps(read_json(self.memory, {}))))
         self.ctx.set("controlSession", secrets.token_hex(12))
         self.ctx.set("initialPlayer", self.ctx.parse_json(json.dumps(state)))
+        self.ctx.set(
+            "initialConfig", self.ctx.parse_json(json.dumps(config or runtime.config(store.read())))
+        )
         self.ctx.set("hostPlatform", "Win32" if sys.platform == "win32" else "Linux x86_64")
         self.ctx.eval(resource("native.js"))
         self.ctx.eval("(function(){\n" + code + "\n})();")
+
+    def configure(self, config):
+        self.ctx.eval(f"Object.assign(Spicetify.Config,{json.dumps(config)})")
 
     def step(self, state, control=None):
         for _ in range(32):
@@ -70,7 +79,7 @@ def _endpoint(root):
 
 def _request(data, secret):
     request = json.loads(data)
-    if not isinstance(request, dict):
+    if not isinstance(request, dict) or type(request.get("deadline")) not in (int, float):
         raise ValueError("Invalid engine request")
     if secret is not None:
         given = request.get("secret")
@@ -83,14 +92,23 @@ def runtime_query(store, key=None, control=None):
     try:
         family, address, secret = _endpoint(store.root)
         with socket.socket(family) as conn:
-            conn.settimeout(3)
+            conn.settimeout(QUERY_TIMEOUT + 1)
             conn.connect(address)
-            conn.sendall(encode({"key": key, "control": control, "secret": secret}))
+            deadline = time.monotonic() + QUERY_TIMEOUT
+            conn.sendall(
+                encode({"key": key, "control": control, "secret": secret, "deadline": deadline})
+            )
             conn.shutdown(socket.SHUT_WR)
             with conn.makefile("rb") as stream:
                 reply = json.load(stream)
-                return reply if isinstance(reply, dict) else {}
-    except (OSError, ValueError, AttributeError, Error):
+                if not isinstance(reply, dict):
+                    raise ValueError("Invalid engine response")
+                return reply
+    except TimeoutError as exc:
+        raise Error("Spotifast engine timed out. Try again.") from exc
+    except (OSError, ValueError, AttributeError, Error) as exc:
+        if key is not None:
+            raise Error("Spotifast engine unavailable. Try again.") from exc
         return {}
 
 
@@ -153,9 +171,14 @@ def run(store, args):
                     if conn:
                         conn.close()
                     break
+                deadline = time.monotonic() + QUERY_TIMEOUT
+                if conn:
+                    deadline = min(deadline, request["deadline"])
                 current = store.path.stat().st_mtime_ns if store.path.exists() else 0
+                state = None
                 if current != profile_time:
                     profile_time, profile = current, store.read()
+                    config = runtime.config(profile)
                     hashes = {
                         k: (
                             item.get("source"),
@@ -172,27 +195,36 @@ def run(store, args):
                     report = {}
                     active_hashes = hashes
                     for key in hashes:
-                        if key in contexts:
-                            continue
                         try:
+                            if key in contexts:
+                                contexts[key].configure(config)
+                                continue
                             item = profile["items"][key]
                             if item.get("web") or item.get("module"):
                                 report[key] = {"web": True}
                                 continue
                             script = store.get(item["files"]["main"]).decode("utf-8-sig")
+                            if state is None:
+                                state = player.read(deadline=deadline)
                             contexts[key] = Extension(
-                                store, key, script, player.read(), source=item["source"]
+                                store, key, script, state, source=item["source"], config=config
                             )
                         except Exception as exc:
+                            contexts.pop(key, None)
                             report[key] = {"note": str(exc)[:240]}
-                state = player.read() if contexts else {}
+                if contexts and state is None:
+                    state = player.read(deadline=deadline)
                 for key, plugin in list(contexts.items()):
                     try:
                         control = request.get("control") if request.get("key") == key else None
+                        if time.monotonic() >= deadline:
+                            if control is not None:
+                                report.setdefault(key, {})["note"] = "Spotifast request timed out"
+                            continue
                         result = plugin.step(state, control)
                         for cmd in result.pop("commands", []):
                             try:
-                                player.control(cmd["action"], cmd.get("value"))
+                                player.control(cmd["action"], cmd.get("value"), deadline=deadline)
                             except Error as exc:
                                 result["note"] = str(exc)[:240]
                         report[key] = result

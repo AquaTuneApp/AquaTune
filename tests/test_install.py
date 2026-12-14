@@ -2,6 +2,7 @@
 import hashlib
 import io
 import platform
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -45,7 +46,7 @@ exit "$RESULT"
             timeout=10,
         )
 
-    def offline(self, version):
+    def offline(self, version, previous=None):
         data = io.BytesIO()
         with ZipFile(data, "w") as archive:
             archive.writestr("aquatune", "#!/bin/sh\nexit 0\n")
@@ -56,13 +57,18 @@ exit "$RESULT"
             archive.write(ROOT / "packaging/aquatune.desktop", "aquatune.desktop")
         blob = data.getvalue()
         header = (ROOT / "packaging/linux/install-aquatune.sh").read_bytes()
+        if previous is not None:
+            header = header.replace(
+                b"bf4e44991ebda18326d217974473053cd231ab5211f6d3d0d2a53be99dc1af63",
+                hashlib.sha256(previous).hexdigest().encode(),
+            )
         installer = self.root / "setup.sh"
         installer.write_bytes(
             header.replace(b"@SHA256@", hashlib.sha256(blob).hexdigest().encode()) + blob
         )
         return subprocess.run(
             ["sh", installer],
-            env={"HOME": str(self.root), "PATH": "/usr/bin:/bin", "TMPDIR": str(self.temp)},
+            env={"HOME": str(self.root), "PATH": f"{self.root}:/usr/bin:/bin", "TMPDIR": str(self.temp)},
             capture_output=True,
             timeout=15,
         )
@@ -94,6 +100,88 @@ exit "$RESULT"
         binary.write_bytes(b"edited")
         self.assertNotEqual(self.offline("three").returncode, 0)
         self.assertEqual(binary.read_bytes(), b"edited")
+
+    def test_only_known_source_cli_and_exact_desktop_entry_upgrade(self):
+        prefix = self.root / ".local"
+        cli = prefix / "bin/aquatune"
+        player = prefix / "bin/spotifast"
+        handler = prefix / "share/applications/aquatune.desktop"
+        cli.parent.mkdir(parents=True)
+        handler.parent.mkdir(parents=True)
+        player.write_bytes(b"private player")
+        with ZipFile(cli, "w") as archive:
+            for name in (
+                "__main__.py",
+                "aquatune/__main__.py",
+                "aquatune/clients.py",
+                "aquatune/__init__.py",
+            ):
+                archive.writestr(name, b"")
+        previous = cli.read_bytes()
+        for quote in ('"', ""):
+            with self.subTest(quote=quote):
+                command = f"{quote}{cli}{quote} --spotifast-bin {quote}{player}{quote} open %u"
+                entry = (
+                    "[Desktop Entry]\nType=Application\nVersion=1.0\nName=AquaTune\n"
+                    "GenericName=Music Player Customization\n"
+                    "Comment=Manage extensions and themes for Spotify and Spotifast\n"
+                    f"Exec={command}\nMimeType=x-scheme-handler/aquatune;\nNoDisplay=true\n"
+                    "Icon=aquatune\nTerminal=false\nCategories=AudioVideo;Audio;\n"
+                    "Keywords=Spotify;Spotifast;Marketplace;Extensions;Themes;\n"
+                ).encode()
+                handler.write_bytes(entry)
+                self.assertNotEqual(self.offline("reject").returncode, 0)
+                self.assertEqual(handler.read_bytes(), entry)
+                handler.write_bytes(entry + b"X-User-Setting=1\n")
+                self.assertNotEqual(self.offline("reject", previous).returncode, 0)
+                self.assertEqual(handler.read_bytes(), entry + b"X-User-Setting=1\n")
+                self.assertEqual(cli.read_bytes(), previous)
+                handler.write_bytes(entry)
+                result = self.offline("upgrade", previous)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(cli.resolve(), prefix / "share/aquatune/desktop/aquatune")
+                fields = dict(
+                    line.split("=", 1) for line in handler.read_text().splitlines() if "=" in line
+                )
+                self.assertEqual(shlex.split(fields["Exec"]), [str(cli), "open", "%u"])
+                self.assertEqual(player.read_bytes(), b"private player")
+                cli.unlink()
+                cli.write_bytes(previous)
+
+    def test_failed_deployment_restores_files_and_receipt(self):
+        shim = self.root / "python3"
+        fault = self.root / "fault"
+        shim.write_text(f"""#!{sys.executable}
+import os, sys
+from pathlib import Path
+sys.argv = sys.argv[2:]
+replace = os.replace
+def fail(src, dst):
+    if str(dst) == (Path.home() / "fault").read_text():
+        (Path.home() / "fault").write_text("")
+        raise PermissionError(dst)
+    replace(src, dst)
+os.replace = fail
+exec(sys.stdin.read())
+""")
+        shim.chmod(0o755)
+        prefix = self.root / ".local"
+        app = prefix / "share/aquatune/desktop"
+        fault.write_text(str(prefix / "share/applications/aquatune.desktop"))
+        self.assertNotEqual(self.offline("first").returncode, 0)
+        self.assertFalse((prefix / "bin/aquatune").is_symlink())
+        self.assertFalse(app.exists())
+        self.assertFalse((prefix / "share/applications/aquatune-spotifast.desktop").exists())
+        result = self.offline("one")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = app / ".aquatune-files.json"
+        original = receipt.read_bytes()
+        fault.write_text(str(receipt))
+        self.assertNotEqual(self.offline("two").returncode, 0)
+        self.assertEqual(receipt.read_bytes(), original)
+        self.assertEqual(subprocess.check_output([app / "spotifast"]), b"one\n")
+        shim.unlink()
+        self.assertEqual(self.offline("two").returncode, 0)
 
     def test_checksum_failure_stops_execution(self):
         proc = self.pipe(0)

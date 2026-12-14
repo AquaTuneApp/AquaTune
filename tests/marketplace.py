@@ -58,7 +58,7 @@ def exercise(browser):
         raw = f"https://raw.githubusercontent.com/example/widgets/{SHA}/"
         manifest = [
             {"name": "First", "main": "a.js"},
-            {"name": "Second", "main": "b.js"},
+            {"name": "Widgets", "main": "b.js"},
             {"name": "Remote", "schemes": "color.ini"},
         ]
 
@@ -145,6 +145,22 @@ def exercise(browser):
         page.reload()
         assert page.evaluate("window.clock") == "original"
         assert page.evaluate(css) == ""
+        for disabled in (False, None):
+            page.evaluate(
+                """disabled => {
+                const key = 'aquatune.catalog.v1';
+                const p = JSON.parse(localStorage.getItem(key));
+                p.overrides.clock = disabled;
+                localStorage.setItem(key,JSON.stringify(p));
+            }""",
+                disabled,
+            )
+            page.reload()
+            assert page.evaluate("typeof window.clock") == "undefined"
+            assert page.evaluate("""async () => {
+                const p = await AquaTuneCatalog.request('profile',{});
+                return Object.hasOwn(p.items,'clock');
+            }""") is (disabled is False)
         page.evaluate("""() => {
             const button = document.querySelector('[data-testid=control-button-repeat]');
             window.setMode = n => {
@@ -163,6 +179,15 @@ def exercise(browser):
                     )
                     == end
                 )
+        assert (
+            page.evaluate("""() => {
+            setMode(2);
+            document.querySelector('[data-testid=control-button-repeat]').ariaLabel='Wiederholen';
+            Spicetify.Player.setRepeat(1);
+            return mode;
+        }""")
+            == 2
+        )
         page.locator("#aquatune-marketplace").click()
         frame = page.frame_locator("main iframe")
         download = frame.locator("article button")
@@ -172,25 +197,29 @@ def exercise(browser):
             dialog.locator(".row").filter(has_text="First").get_by_role("button").click()
         frame.locator("#close").click()
         download.click()
-        dialog.locator(".row").filter(has_text="Second").get_by_role("button").click()
-        dialog.get_by_role("heading", name="Second").wait_for()
+        dialog.locator(".row").filter(has_text="Widgets").get_by_role("button").click()
+        dialog.get_by_role("heading", name="Widgets").wait_for()
         pending.pop().fulfill(body="window.downloaded='first'", headers=cors)
         page.wait_for_function("""async () => {
             const p = await AquaTuneCatalog.request("profile",{});
             return Object.keys(p.downloads).length === 2;
         }""")
-        assert dialog.get_by_role("heading", name="Second").is_visible()
+        assert dialog.get_by_role("heading", name="Widgets").is_visible()
         dialog.get_by_role("button", name="Continue browsing").click()
         page.reload()
         assert page.evaluate("typeof window.downloaded") == "undefined"
         page.locator("main iframe").wait_for()
         frame.locator("[data-tab=library]").click()
-        frame.locator("#packages .row").filter(has_text="Second").get_by_role(
+        frame.locator('#packages .row:has(b:text-is("Widgets"))').get_by_role(
             "button", name="Install"
         ).click()
         with page.expect_navigation():
             dialog.get_by_role("button", name="Install & restart").click()
         page.wait_for_function("window.downloaded === 'second'")
+        frame.locator("[data-kind=extension]").click()
+        download.click()
+        dialog.locator(".row").filter(has_text="First").wait_for()
+        frame.locator("#close").click()
         frame.locator("[data-kind=theme]").click()
         download.click()
         dialog.get_by_role("heading", name="Remote").wait_for()

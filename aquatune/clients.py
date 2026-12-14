@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
@@ -25,15 +26,24 @@ def fast_binary():
     return "spotifast"
 
 
+def player_environment(store, args):
+    env = dict(os.environ, AQUATUNE_HOME=str(store.root), AQUATUNE_SPOTIFAST_BIN=args.spotifast_bin)
+    config = args.spotifast_config
+    env["AQUATUNE_SPOTIFAST_CONFIG"] = str(fast_config(config).absolute()) if config else ""
+    return env
+
+
 def desktop(store, args):
     """Request the center page from Spotifast, including when started from the desktop."""
     import subprocess
 
     signal = store.root / "open-marketplace"
-    write(signal, b"1")
+    env = player_environment(store, args)
+    write(signal, env["AQUATUNE_SPOTIFAST_CONFIG"].encode())
     try:
         if subprocess.run(
             [args.spotifast_bin, "show"],
+            env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -42,14 +52,21 @@ def desktop(store, args):
         ).returncode:
             subprocess.Popen(
                 [args.spotifast_bin],
+                env=env,
                 start_new_session=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
+        for _ in range(80):
+            if not signal.exists():
+                return
+            time.sleep(0.1)
+        raise Error("Spotifast did not open this profile. Quit it and try again with the same settings.")
     except (OSError, subprocess.TimeoutExpired):
-        signal.unlink(missing_ok=True)
         raise Error(
             "Open Spotify and choose Marketplace, or install the AquaTune Spotifast adapter."
         ) from None
+    finally:
+        signal.unlink(missing_ok=True)
 
 
 def process_image(pid):
@@ -69,7 +86,12 @@ def fast_name():
 
 def spotify_root(explicit=None):
     if explicit:
-        return Path(explicit).expanduser()
+        path = Path(explicit).expanduser()
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return None
+        return path
     if sys.platform == "win32":
         candidates = [config_dir() / "Spotify"]
         if os.environ.get("LOCALAPPDATA"):

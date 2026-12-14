@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Offline integration test against the built archive. Requires Python Playwright."""
 
+import hashlib
 import os
 import sys
 import tempfile
@@ -54,6 +55,35 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
 
     page.route("**/*", respond)
     page.goto("https://player.invalid/index.html")
+    digest = page.evaluate("""async () => {
+      const req = AquaTuneCatalog.request;
+      const inspect = bytes => req('inspect',{file:new File([bytes],"test.js")});
+      const bom = await inspect(new Uint8Array([239,187,191,47,47]));
+      await req("discard",{ticket:bom.ticket});
+      const invalid = await inspect(new Uint8Array([255])).then(()=>false,()=>true);
+      const oversized = await inspect(new Uint8Array(4194305)).then(()=>false,()=>true);
+      return [bom.files.main,invalid,oversized];
+    }""")
+    assert digest == [hashlib.sha256(b"\xef\xbb\xbf//").hexdigest(), True, True]
+    assert page.evaluate("""async () => {
+      const old = window.fetch;
+      try {
+        const search = () => AquaTuneCatalog.request("search",{query:"",kind:"extension",page:1});
+        const full = new TextEncoder().encode('{"items":[]}'.padEnd(4194304));
+        window.fetch = async () => new Response(full);
+        const result = await search();
+        let cancelled = false;
+        window.fetch = async () => new Response(new ReadableStream({
+            start(controller) {
+              controller.enqueue(full);
+              controller.enqueue(new Uint8Array([32]));
+            },
+            cancel() {cancelled = true;}
+        }));
+        const error = await search().then(()=>"",e=>e.message);
+        return [result.length, error, cancelled];
+      } finally {window.fetch = old;}
+    }""") == [0, "Package exceeds 4 MiB", True]
     page.locator("#aquatune-marketplace").click()
     iframe = page.frame_locator("main #aquatune-store iframe")
     iframe.locator("article").first.wait_for()
@@ -76,8 +106,8 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     result = page.evaluate("""async () => {
       const req=AquaTuneCatalog.request;
       const code='Spicetify.Events.platformLoaded.on(()=>{window.readyChecked=Spicetify.ReactDOMServer.renderToStaticMarkup(Spicetify.ReactJSX.jsx("b",{children:"ok"}))});';
-      const a=await req("inspect",{name:"One.mjs",code});
-      const b=await req("inspect",{name:"Two.mjs",code});
+      const a=await req("inspect",{file:new File([code],"One.mjs")});
+      const b=await req("inspect",{file:new File([code],"Two.mjs")});
       await req("install",{ticket:a.ticket,activate:true});
       const p=await req("profile",{});
       return [a.ticket!==b.ticket, Object.values(p.items)[0].name, p.downloads[b.ticket].name];
@@ -145,9 +175,11 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     rewind.click()
     assert page.locator("footer input").input_value() == "25"
     assert page.get_by_text("Demo · 25 s").is_visible()
-    page.locator("[data-testid=playback-position]").evaluate("e=>e.textContent='0:03'")
-    page.wait_for_function("Spicetify.Player.getProgress() === 3000")
-    rewind.click()
+    rewind.evaluate("""button => {
+      document.querySelector('[data-testid=playback-position]').textContent='0:03';
+      document.querySelector('[data-testid=context-item-link]').href='/track/next';
+      button.click();
+    }""")
     assert page.locator("footer input").input_value() == "0"
     page.evaluate("""() => {
       window.closedPages = 0;

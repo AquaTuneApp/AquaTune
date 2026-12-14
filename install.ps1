@@ -7,7 +7,7 @@
         throw 'AquaTune requires 64-bit Windows and PowerShell 5.1 or newer.'
     }
     $Url = 'https://github.com/AquaTuneApp/AquaTune/releases/download/v0.1.0-preview.1/AquaTune-Setup-0.1.0-x64.exe'
-    $Expected = '5a6fa731703a6e9ce45ac4d9a8ad96d652eb93cb768d02609027daad16a5f045'
+    $Expected = 'a07729f6b9738d514f36388419ceaf45ac717a0752ec5a5a327180bc382fa316'
     $Folder = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
     $Setup = Join-Path $Folder 'AquaTune-Setup.exe'
     New-Item -ItemType Directory -Path $Folder | Out-Null
@@ -25,9 +25,10 @@
         if ($Process.ExitCode -ne 0) {
             throw "AquaTune setup exited with code $($Process.ExitCode). Quit the player and retry."
         }
-        $Bin = Join-Path $env:LOCALAPPDATA 'Programs\AquaTune'
+        $Root = Join-Path $env:LOCALAPPDATA 'Programs\AquaTune'
+        $Bin = Join-Path $Root 'bin'
         if (($env:Path -split ';') -notcontains $Bin) { $env:Path = "$Bin;$env:Path" }
-        & (Join-Path $Bin 'aquatune.exe') status
+        & (Join-Path $Root 'aquatune.exe') status
         if ($LASTEXITCODE -ne 0) { throw 'Could not read the AquaTune profile.' }
         Write-Host 'Open Marketplace next to Home. If Spotify was open or missing, quit it after its first launch and run aquatune setup.'
     } finally {

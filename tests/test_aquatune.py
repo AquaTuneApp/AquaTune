@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import call, patch
 from zipfile import ZipFile
 
-from aquatune import clients, core, develop, engine, market, native, player, themes, windows
+from aquatune import clients, core, develop, engine, market, native, player, runtime, themes, windows
 from aquatune.__main__ import execute, main, parser
 from aquatune.core import Error, Store, encode, read_json, write
 
@@ -111,11 +111,18 @@ class Project(unittest.TestCase):
 
     def test_remote_urls(self):
         revision = "a" * 40
-        resolve = "https://api.github.com/repos/octo/project/commits?sha=main&per_page=1"
+        api = "https://api.github.com/repos/octo/project/"
+        lookup = api + "git/matching-refs/"
+        resolve = api + "commits?sha=refs%2Fheads%2Fmain&per_page=1"
         raw = "https://raw.githubusercontent.com/octo/project/" + revision + "/dist/main.js"
-        responses = {resolve: encode([{"sha": revision}]), raw: b"const main = 1"}
+        responses = {
+            resolve: encode([{"sha": revision}]),
+            raw: b"const main = 1",
+            lookup + "heads/main": encode([{"ref": "refs/heads/main"}]),
+            lookup + "tags/main": encode([]),
+        }
         for link in ("github.com/octo/project/blob/", "raw.githubusercontent.com/octo/project/"):
-            for ref in (revision, "refs/heads/main"):
+            for ref in (revision, "refs/heads/main", "main"):
                 with (
                     self.subTest(link=link, ref=ref),
                     patch.object(market, "download", side_effect=responses.__getitem__) as fetch,
@@ -123,7 +130,13 @@ class Project(unittest.TestCase):
                     result = market.install_source("https://" + link + ref + "/dist/main.js")
                     self.assertEqual(result.files["main"], b"const main = 1")
                     self.assertEqual(result.meta["revision"], revision)
-                    expected = [call(raw)] if ref == revision else [call(resolve), call(raw)]
+                    expected = []
+                    if ref != revision:
+                        expected.append(call(lookup + "heads/main"))
+                        if ref == "main":
+                            expected.append(call(lookup + "tags/main"))
+                        expected.append(call(resolve))
+                    expected.append(call(raw))
                     self.assertEqual(fetch.call_args_list, expected)
         with patch.object(market, "download", side_effect=AssertionError):
             with self.assertRaises(Error):
@@ -135,6 +148,40 @@ class Project(unittest.TestCase):
                 entry[field] = "https://octo.github.io/project/file." + suffix
                 with self.subTest(field=field), self.assertRaises(Error):
                     market.collect(entry, "octo/project", revision, lambda _: b"[A]\nmain=fff")
+
+    def test_file_branch_with_slashes_and_tag_ambiguity(self):
+        base = "https://github.com/octo/project/blob/"
+        prefix = "https://api.github.com/repos/octo/project/"
+        lookup = prefix + "git/matching-refs/"
+        sha = "1" * 40
+        responses = {
+            lookup + "heads/feature": encode([{"ref": "refs/heads/feature/aquatune"}]),
+            lookup + "tags/feature": encode([{"ref": "refs/tags/feature"}]),
+            prefix + "commits?sha=refs%2Fheads%2Ffeature%2Faquatune&per_page=1": encode([{"sha": sha}]),
+            "https://raw.githubusercontent.com/octo/project/" + sha + "/clock.js": b"void 0",
+        }
+        with patch.object(market, "download", side_effect=responses.__getitem__):
+            url = "feature/aquatune/clock.js"
+            self.assertEqual(market.install_source(base + "refs/heads/" + url).meta["revision"], sha)
+            with self.assertRaisesRegex(Error, "ambiguous"):
+                market.install_source(base + url)
+            with self.assertRaisesRegex(Error, "conflicts"):
+                market.install_source(base + "refs/heads/" + url, ref="main")
+
+    def test_commit_pin_takes_priority_over_local_checkout(self):
+        sha = "2" * 40
+        raw = f"https://raw.githubusercontent.com/octo/project/{sha}/"
+        responses = {
+            raw + "manifest.json": encode({"name": "Pinned", "main": "clock.js"}),
+            raw + "clock.js": b"void 0",
+        }
+        write(self.path / "octo/project/clock.js", b"void 1")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.path)
+        with patch.object(market, "download", side_effect=responses.__getitem__):
+            self.assertEqual(market.install_source("octo/project", ref=sha).files["main"], b"void 0")
+            with self.assertRaisesRegex(Error, "requires a GitHub repository"):
+                market.install_source("./octo/project/clock.js", ref=sha)
 
     def test_native_mixed_and_duplicate_manifests(self):
         sha = "d" * 40
@@ -511,6 +558,31 @@ class Project(unittest.TestCase):
         self.assertEqual(parsed["volume"], 0.59)
         self.assertTrue(parsed["saved"])
         self.assertEqual(parsed["duration"], 30000)
+
+    def test_native_extension_sees_profile_changes(self):
+        profile = self.store.read()
+        profile["items"]["clock"] = {"name": "Clock", "kind": "extension", "enabled": True}
+        profile["items"]["sky"] = {"name": "Sky Blue", "kind": "theme", "schemes": ["Day", "Night"]}
+        profile.update(theme="sky", scheme="Day")
+        try:
+            ext = engine.Extension(
+                self.store,
+                "clock",
+                """
+                const settings = Spicetify.Config;
+                globalThis.readSettings = () => [settings.current_theme,settings.color_scheme,...settings.extensions].join("/");
+            """,
+                {},
+                source="test",
+                config=runtime.config(profile),
+            )
+        except ImportError:
+            self.skipTest("quickjs-ng optional")
+        self.assertEqual(ext.ctx.eval("readSettings()"), "Sky Blue/Day/Clock")
+        profile["scheme"] = "Night"
+        profile["items"]["more"] = {"name": "Another", "kind": "extension", "enabled": True}
+        ext.configure(runtime.config(profile))
+        self.assertEqual(ext.ctx.eval("readSettings()"), "Sky Blue/Night/Clock/Another")
 
     def test_engine_control(self):
         state = {"title": "Song", "playing": True, "duration": 120000, "position": 30000}

@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from importlib.resources import files
 from pathlib import Path
 
@@ -53,21 +53,21 @@ def put_or_delete(path, data, mode=0o600):
 
 @contextmanager
 def replace_files(changes):
-    done = []
-    try:
+    with ExitStack() as rollback:
         for target, data in changes.items():
             if target.is_symlink():
                 raise Error(f"Refusing to modify symlink {target}")
             previous = target.read_bytes() if target.exists() else None
             if previous != data:
+                for directory in reversed(target.parents):
+                    if not directory.exists():
+                        directory.mkdir()
+                        rollback.callback(directory.rmdir)
                 mode = target.stat().st_mode & 0o777 if target.exists() else 0o600
+                rollback.callback(put_or_delete, target, previous, mode)
                 put_or_delete(target, data, mode)
-                done.append((target, previous, mode))
         yield
-    except Exception:
-        for target, previous, mode in reversed(done):
-            put_or_delete(target, previous, mode)
-        raise
+        rollback.pop_all()
 
 
 def encode(obj):
@@ -124,8 +124,8 @@ class Store:
         try:
             profile = self.read()
             yield profile
-            with replace_files(changes or {}):
-                write(self.path, encode(profile))
+            with replace_files({**(changes or {}), self.path: encode(profile)}):
+                pass
         finally:
             lock.rmdir()
 

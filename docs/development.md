@@ -32,7 +32,9 @@ aquatune enable track-time
 
 `create` generates a manifest, script, README and preview. `check` validates the manifest and local paths and hashes the files. `pack` creates an archive beside the directory. Verify execution separately.
 
-AquaTune accepts GitHub repository names and direct GitHub blob or raw links, including `refs/heads/main`. It resolves each ref to a commit before fetching files. Use repository-relative paths for scripts, schemes and CSS. In-player listings separate themes from extensions and require unique package names within each kind. Files hosted on GitHub Pages cannot be installed through a manifest.
+AquaTune accepts GitHub repository names and direct GitHub blob or raw links. It resolves each ref to a commit before fetching files. For an ambiguous file link, specify `refs/heads/main`, `refs/tags/v1` or a full commit hash in the URL. With `--ref`, an `owner/repository` argument always selects the remote source, even if a matching directory exists locally.
+
+Use repository-relative paths for scripts, schemes and CSS. In-player listings separate themes from extensions and require unique package names within each kind. Files hosted on GitHub Pages cannot be installed through a manifest.
 
 ```js
 const {Player, Playbar, showNotification} = Spicetify;

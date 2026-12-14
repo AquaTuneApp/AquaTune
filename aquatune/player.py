@@ -4,6 +4,7 @@
 import re
 import shutil
 import subprocess
+import time
 from threading import Lock
 
 from .core import Error
@@ -22,6 +23,17 @@ SIMPLE = {
     "shuffle",
 }
 MODES = {"repeat": ("off", "context", "track"), "shuffle": ("on", "off")}
+COMMAND_TIMEOUT = 4
+URI_TIMEOUT = 2
+
+
+def remaining(limit, deadline):
+    if deadline is None:
+        return limit
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise Error("Spotifast request timed out")
+    return min(seconds, limit)
 
 
 def command(action, value=None):
@@ -77,7 +89,7 @@ class Player:
         self.track = None
         self.uri = ""
 
-    def call(self, args):
+    def call(self, args, deadline):
         try:
             proc = subprocess.run(
                 [self.binary, *args],
@@ -85,43 +97,45 @@ class Player:
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
-                timeout=4,
+                timeout=remaining(COMMAND_TIMEOUT, deadline),
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired as exc:
+            raise Error("Spotifast command timed out") from exc
+        except OSError as exc:
             raise Error("Spotifast unavailable. Start it or specify --spotifast-bin.") from exc
         if proc.returncode:
             raise Error("Spotifast did not accept the command. Check that the player is running.")
         return proc.stdout
 
-    def control(self, action, value=None):
+    def control(self, action, value=None, *, deadline=None):
         with self.lock:
-            self.call(command(action, value))
+            self.call(command(action, value), deadline)
 
-    def read(self):
+    def read(self, *, deadline=None):
         with self.lock:
             try:
-                state = parse(self.call(["now-playing", "--raw"]))
+                state = parse(self.call(["now-playing", "--raw"], deadline))
             except (Error, ValueError) as exc:
                 return {"connected": False, "error": str(exc)}
             track = tuple(state.get(k) for k in ("title", "artist", "album", "duration"))
             if track != self.track:
                 self.track, self.uri = track, ""
                 if state.get("title") and shutil.which("playerctl"):
-                    self.uri = self.get_uri()
+                    self.uri = self.get_uri(deadline)
             state["uri"] = self.uri
             return state
 
     @staticmethod
-    def get_uri():
+    def get_uri(deadline):
         try:
             result = subprocess.run(
                 ["playerctl", "--player=spotifast", "metadata", "--format", "{{xesam:url}}"],
                 capture_output=True,
                 text=True,
-                timeout=2,
+                timeout=remaining(URI_TIMEOUT, deadline),
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (Error, OSError, subprocess.TimeoutExpired):
             return ""
         match = re.search(r"(track|episode)[/:]([a-zA-Z0-9]+)", result.stdout)
         return "spotify:" + ":".join(match.groups()) if match else ""

@@ -37,8 +37,15 @@ Section "AquaTune"
     StrCmp $3 "" 0 conflict
     deploy:
     InitPluginsDir
+    ClearErrors
     SetOutPath "$PLUGINSDIR\AquaTune"
     File /r "${WORK}/AquaTune/*"
+    WriteUninstaller "$PLUGINSDIR\AquaTune\Uninstall.exe"
+    CreateDirectory "$PLUGINSDIR\Shortcuts"
+    SetOutPath "$PROFILE"
+    CreateShortCut "$PLUGINSDIR\Shortcuts\Spotifast.lnk" "$INSTDIR\spotifast.exe"
+    CreateShortCut "$PLUGINSDIR\Shortcuts\AquaTune CLI.lnk" "$SYSDIR\cmd.exe" '/d /k ""$INSTDIR\aquatune.exe" --help"' "$INSTDIR\aquatune.exe"
+    IfErrors conflict
     nsExec::ExecToStack '"$PLUGINSDIR\AquaTune\aquatune.exe" _integrate deploy "$INSTDIR" "$SMPROGRAMS\AquaTune" $2'
     Pop $0
     Pop $1
@@ -48,30 +55,6 @@ Section "AquaTune"
     SetErrorLevel 1
     Abort
     deployed:
-    SetOutPath "$INSTDIR"
-    WriteUninstaller "$INSTDIR\Uninstall.exe"
-    WriteRegStr HKCU "${UNKEY}" "DisplayName" "AquaTune"
-    WriteRegStr HKCU "${UNKEY}" "Publisher" "AquaTuneApp"
-    WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\aquatune.exe"
-    WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
-    WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-    WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
-    WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
-    CreateDirectory "$SMPROGRAMS\AquaTune"
-    SetOutPath "$PROFILE"
-    IfFileExists "$SMPROGRAMS\AquaTune\Spotifast.lnk" +2 0
-    CreateShortCut "$SMPROGRAMS\AquaTune\Spotifast.lnk" "$INSTDIR\spotifast.exe"
-    IfFileExists "$SMPROGRAMS\AquaTune\AquaTune CLI.lnk" +2 0
-    CreateShortCut "$SMPROGRAMS\AquaTune\AquaTune CLI.lnk" "$SYSDIR\cmd.exe" '/d /k ""$INSTDIR\aquatune.exe" --help"' "$INSTDIR\aquatune.exe"
-    nsExec::ExecToStack '"$INSTDIR\aquatune.exe" _integrate install "$SMPROGRAMS\AquaTune"'
-    Pop $0
-    Pop $1
-    StrCmp $0 0 done
-    MessageBox MB_ICONEXCLAMATION|MB_OK "AquaTune could not update your PATH.$\r$\n$1" /SD IDOK
-    SetErrorLevel 1
-    Abort
-    done:
     nsExec::ExecToStack '"$INSTDIR\aquatune.exe" setup'
     Pop $0
     Pop $SetupStatus
@@ -86,24 +69,28 @@ Section "Uninstall"
     ReadRegStr $0 HKCU "${UNKEY}" "InstallLocation"
     ReadRegStr $1 HKCU "${UNKEY}" "Publisher"
     StrCmp $0 "$INSTDIR" 0 unmanaged
-    StrCmp $1 "AquaTuneApp" owned
+    StrCmp $1 "AquaTuneApp" 0 unmanaged
+    ReadRegStr $0 HKCU "${UNKEY}" "DisplayName"
+    StrCmp $0 "AquaTune" owned
     unmanaged:
     SetErrorLevel 1
     Abort
     owned:
-    nsExec::ExecToStack '"$INSTDIR\aquatune.exe" _integrate remove "$SMPROGRAMS\AquaTune"'
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR\AquaTune"
+    File "${WORK}/AquaTune/aquatune.exe"
+    File "${WORK}/AquaTune/aquatune.pyz"
+    SetOutPath "$PLUGINSDIR\AquaTune\runtime"
+    File /r "${WORK}/AquaTune/runtime/*"
+    nsExec::ExecToStack '"$PLUGINSDIR\AquaTune\aquatune.exe" _integrate remove "$INSTDIR" "$SMPROGRAMS\AquaTune"'
     Pop $0
     Pop $1
     StrCmp $0 0 clean
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Unable to update PATH.$\r$\n$1" /SD IDOK
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Unable to remove AquaTune. Close the player and check for modified files.$\r$\n$1" /SD IDOK
     SetErrorLevel 1
     Abort
     clean:
-    DeleteRegKey HKCU "${UNKEY}"
+    DeleteRegKey /ifempty HKCU "${UNKEY}"
     DeleteRegKey /ifempty HKCU "Software\AquaTune"
     RMDir "$SMPROGRAMS\AquaTune"
-    !include "${WORK}/uninstall.nsh"
-    Delete "$INSTDIR\.aquatune-files.json"
-    Delete "$INSTDIR\Uninstall.exe"
-    RMDir "$INSTDIR"
 SectionEnd

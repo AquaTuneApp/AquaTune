@@ -41,9 +41,10 @@ The last command uses a demo track at 35 seconds and should seek to 25 seconds. 
 
 ## Files and removal
 
-- The installer writes to `%LOCALAPPDATA%\Programs\AquaTune`. The portable `AquaTune-0.1.0-windows-x64.zip` also works without an installer. Extract the entire folder and run `.\aquatune.exe status` there. Both variants use the same per-user profile. Setup checks the destination and shortcuts before copying. Move any conflicting files you own to a safe location before retrying.
+- The installer writes to `%LOCALAPPDATA%\Programs\AquaTune`. It adds only the `bin` directory containing `aquatune.cmd` to your user PATH. Your existing `spotifast` command keeps pointing to your own installation.
+- To use the portable `AquaTune-0.1.0-windows-x64.zip`, extract the entire folder and run `.\aquatune.exe status` there. Both variants use the same per-user profile. Setup checks the destination and shortcuts before copying. Move any conflicting files you own to a safe location before retrying.
 - AquaTune stores packages and backups in `%APPDATA%\aquatune`. Spotifast normally stores its own settings in `%APPDATA%\paolino\spotifast\config`. For a separate portable player, pass `--spotifast-config` with its `spotifast-data\config` directory.
-- To remove client changes, close the players and run `aquatune restore spotify` or `aquatune restore spotifast` for the clients you modified. Then uninstall AquaTune from Windows Settings. Uninstalling preserves the profile and backups.
+- To remove client changes, close the players and run `aquatune restore spotify` or `aquatune restore spotifast` for the clients you modified. Then uninstall AquaTune from Windows Settings. If a file is in use, close the player and any AquaTune processes before retrying. Uninstalling preserves the profile and backups.
 - The optional GTK web extension host is Linux-only. Windows uses the native engine for supported Spotifast plugins. MilkDrop and Soloist visualizers are omitted from this cross-build. Real Windows playback still needs verification.
 
 ## Build from Linux

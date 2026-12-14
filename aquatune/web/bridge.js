@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Small, host-neutral surface for classic Spicetify extensions.
-window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "AquaTune",
+window.AquaTuneBridge = function ({send, read, root, storage, initial = {}, config = {},
   client = "spotify", mode = "web", pages, mount, overlayRoot = root, onError}) {
   if (window.Spicetify || window.AquaTune) throw Error("Another customization runtime is active");
   let state = {};
@@ -53,7 +53,7 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
     getVolume: () => state.volume || 0,
     getMute: () => state.volume === 0,
     getShuffle: () => !!state.shuffle,
-    getRepeat: () => Math.max(0, repeat.indexOf(state.repeat)),
+    getRepeat: () => repeat.includes(state.repeat) ? repeat.indexOf(state.repeat) : undefined,
     getHeart: () => !!state.saved,
     getNext: () => undefined,
     formatTime(ms) {
@@ -93,8 +93,8 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
     Player.data = item ? {item, is_playing: !!playing, is_paused: !playing, position_as_of_timestamp: position,
       isPlaying: !!playing, isPaused: !playing, positionAsOfTimestamp: position,
       duration, timestamp: Date.now(), track: item,
-      options: {shuffling_context: !!state.shuffle, repeating_track: state.repeat === "track",
-        repeating_context: state.repeat === "context"}} : null;
+      options: {shuffling_context: !!state.shuffle, ...(repeat.includes(state.repeat) && {
+        repeating_track: state.repeat === "track", repeating_context: state.repeat === "context"})}} : null;
     Player.origin = Player.data;
     if (["title", "artist", "album", "uri"].some(k => state[k] !== old[k])) emit("songchange", Player.data);
     if (playing !== old.playing) emit("onplaypause", Player.data);
@@ -114,7 +114,10 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
     get onClick() { return this._onClick; }
     set onClick(fn) {
       this._onClick = fn;
-      this.element.onclick = e => this.onClick?.(this, e);
+      this.element.onclick = e => {
+        if (read) update(read());
+        this.onClick?.(this, e);
+      };
     }
     set name(value) { this.element.textContent = value; this.element.title = value; }
     get name() { return this.element.textContent; }
@@ -300,6 +303,8 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
     const keys = [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift",
       event.metaKey && "meta", event.key === " " ? "space" : event.key.replace(/^Arrow/, "")].filter(Boolean);
     const combo = normalize(keys.join("+"));
+    if (!bindings.has(combo)) return;
+    if (read) update(read());
     if (bindings.get(combo)?.(event, combo) === false) event.preventDefault();
   }
   document.addEventListener("keydown", onKey);
@@ -399,11 +404,11 @@ window.AquaTuneBridge = function ({send, root, storage, initial = {}, theme = "A
       pause: Player.pause, resume: Player.play, skipToNext: Player.next, skipToPrevious: Player.back,
       seekTo: seek, addEventListener: Player.addEventListener, removeEventListener: Player.removeEventListener
     }},
-    Config: {current_theme: theme, color_scheme:"", extensions:[], custom_apps:[]}, SVGIcons: {
+    Config: config, SVGIcons: {
       clock: '<circle cx="8" cy="8" r="7" stroke="currentColor" fill="none"/><path d="M8 3v5l3 2" fill="none" stroke="currentColor"/>'
     }};
   window.AquaTune = window.AquaTuneSDK({client, mode, pages, Player, Item, storage, seek, report,
-    state: () => state, notify: showNotification});
+    state: read || (() => state), notify: showNotification});
   update(initial);
   return update;
 };

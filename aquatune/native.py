@@ -128,6 +128,7 @@ def page(store, args, data):
             )
         return {
             "title": repo,
+            "listing": True,
             "rows": [
                 row(
                     entry["name"],
@@ -208,6 +209,7 @@ def page(store, args, data):
             args_web += ["--owner", str(pid)]
         subprocess.Popen(
             args_web,
+            env=clients.player_environment(store, args),
             start_new_session=True,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -252,6 +254,7 @@ def respond(store, args):
     except (ValueError, Error, OSError, KeyError, TypeError) as exc:
         result = {
             "title": str(exc),
+            "error": True,
             "rows": [
                 row(
                     "Marketplace",
@@ -279,6 +282,7 @@ def respond(store, args):
                 )
             subprocess.Popen(
                 command,
+                env=clients.player_environment(store, args),
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,

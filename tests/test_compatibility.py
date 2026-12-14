@@ -18,15 +18,31 @@ class Compatibility(unittest.TestCase):
         self.store = Store(self.root)
 
     def test_start_page_in_player(self):
-        args = SimpleNamespace(spotifast_bin="spotifast")
+        config = self.root / "test config"
+        args = SimpleNamespace(spotifast_bin="spotifast", spotifast_config=config)
+        signal = self.root / "open-marketplace"
+
+        def consume(command, *, env, **kwargs):
+            self.assertEqual(command, ["spotifast", "show"])
+            self.assertEqual(env["AQUATUNE_HOME"], str(self.store.root))
+            self.assertEqual(env["AQUATUNE_SPOTIFAST_CONFIG"], str(config))
+            self.assertEqual(signal.read_bytes(), str(config).encode())
+            signal.unlink()
+            return SimpleNamespace(returncode=0)
+
         with (
-            patch("subprocess.run", return_value=SimpleNamespace(returncode=0)) as show,
+            patch("subprocess.run", side_effect=consume),
             patch("webbrowser.open") as browser,
         ):
             clients.desktop(self.store, args)
-            self.assertEqual(show.call_args.args[0], ["spotifast", "show"])
-            self.assertTrue((self.root / "open-marketplace").is_file())
             browser.assert_not_called()
+        with (
+            patch("subprocess.run", return_value=SimpleNamespace(returncode=0)),
+            patch("aquatune.clients.time.sleep"),
+            self.assertRaisesRegex(Error, "did not open this profile"),
+        ):
+            clients.desktop(self.store, args)
+        self.assertFalse(signal.exists())
 
     def test_review_same_bytes_two_sources(self):
         tickets = []

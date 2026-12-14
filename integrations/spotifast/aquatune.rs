@@ -11,11 +11,17 @@ type Shared = Arc<Mutex<Catalog>>;
 struct Catalog {
     query: String,
     kind: String,
-    busy: bool,
+    pending: Option<String>,
     page: Value,
     generation: usize,
     page_id: usize,
     back: Option<(usize, Value)>,
+}
+
+impl Catalog {
+    fn installing(&self) -> bool {
+        self.pending.as_deref() == Some("install") || self.page["restart"] == true
+    }
 }
 
 fn id() -> egui::Id {
@@ -68,34 +74,47 @@ fn load(ctx: egui::Context, shared: Shared, action: Value) {
         if let Some((generation, page)) = state.back.take() {
             state.page = page;
             state.page_id = generation;
-            state.busy = false;
+            state.pending = None;
         }
         return;
     }
     if matches!(
         action["op"].as_str(),
         Some("download" | "listing" | "review")
-    ) || (action["op"] == "search" && action["query"].as_str().is_some_and(|q| q.contains('/')))
-    {
+    ) {
         state.back = Some((state.page_id, state.page.clone()));
+    } else if action["op"] == "search" {
+        state.back = None;
     }
-    state.busy = true;
+    state.pending = action["op"].as_str().map(str::to_owned);
     let current = state.generation;
     drop(state);
     std::thread::spawn(move || {
-        let page = request(&action).unwrap_or_else(|error| json!({"title":error}));
+        let page = request(&action).unwrap_or_else(|error| json!({"title":error,"error":true}));
         if let Ok(mut state) = shared.lock()
             && state.generation == current
         {
-            state.page = page;
-            state.page_id = current;
-            state.busy = false;
+            if action["op"] == "search" && (page["listing"] == true || page["prompt"] == true) {
+                state.back = Some((state.page_id, state.page.clone()));
+            }
+            if action["op"] == "control" && page["error"] == true {
+                state.page["title"] = page["title"].clone();
+            } else {
+                state.page = page;
+                state.page_id = current;
+            }
+            state.pending = None;
         }
         ctx.request_repaint();
     });
 }
 
 pub(super) fn open(ctx: &egui::Context) {
+    if let Some(shared) = ctx.data(|d| d.get_temp::<Shared>(id()))
+        && shared.lock().is_ok_and(|state| state.installing())
+    {
+        return;
+    }
     let shared = Shared::default();
     if let Ok(mut state) = shared.lock() {
         state.kind = "extension".to_owned();
@@ -159,7 +178,11 @@ pub(super) fn start(ctx: &egui::Context) {
             });
         if let Some(root) = root {
             let signal = root.join("open-marketplace");
-            if signal.is_file() && std::fs::remove_file(signal).is_ok() {
+            let config = std::env::var("AQUATUNE_SPOTIFAST_CONFIG").unwrap_or_default();
+            if signal.is_file()
+                && std::fs::read_to_string(&signal).is_ok_and(|value| value == config)
+                && std::fs::remove_file(signal).is_ok()
+            {
                 open(ctx);
             }
         }
@@ -279,9 +302,20 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
     let Ok(mut state) = shared.lock() else {
         return true;
     };
-    if state.page["restart"] == true {
-        state.page = Value::Null;
-        app.actions.push(Action::Quit);
+    if state.installing() {
+        app.actions.retain(|a| {
+            !matches!(
+                a,
+                Action::Open(_) | Action::FocusSearch | Action::Forward | Action::Back
+            )
+        });
+        if state.page["restart"] == true {
+            state.page = Value::Null;
+            app.actions.push(Action::Quit);
+        } else {
+            ui.spinner();
+            ui.label("Installing…");
+        }
         return true;
     }
     if app
@@ -302,7 +336,7 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
         }
     });
     let mut action = None;
-    let prompt = state.page["prompt"] == true && !state.busy;
+    let prompt = state.page["prompt"] == true && state.pending.is_none();
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(18, 8))
         .show(ui, |ui| {
@@ -353,13 +387,12 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
                     if ui.button("Search").clicked()
                         || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
-                        state.back = None;
                         action = Some(json!({"op":"search","query":state.query,"kind":state.kind}));
                     }
                 });
             }
             ui.add_space(8.0);
-            if state.busy {
+            if state.pending.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label("Loading…");
@@ -397,7 +430,7 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
             back = true;
         }
     }
-    if back {
+    if back && !action.as_ref().is_some_and(|a| a["op"] == "install") {
         if state.back.is_some() {
             action = Some(json!({"op":"back"}));
         } else {

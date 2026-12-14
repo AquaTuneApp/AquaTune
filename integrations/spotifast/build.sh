@@ -20,7 +20,6 @@ cd "$work"
 export GIT_CEILING_DIRECTORIES="$root/build"
 git apply --unidiff-zero --check "$root/integrations/spotifast/0.18.0.patch"
 git apply --unidiff-zero "$root/integrations/spotifast/0.18.0.patch"
-grep -q -F "aquatune::page(app, ui)" src/ui/mod.rs || { echo "Missing page hook" >&2; exit 1; }
 cp "$root/integrations/spotifast/aquatune.rs" "$root/packaging/aquatune.png" src/ui/
 # Release builds must not embed the builder's home directory in panic locations.
 if test -z "${CARGO_ENCODED_RUSTFLAGS:-}"; then

@@ -12,8 +12,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
-from zipfile import ZipFile, is_zipfile
+from zipfile import ZipFile
 
 if sys.version_info < (3, 10) or sys.platform != "linux" or platform.machine() != "x86_64":
     sys.exit("This package needs Linux x86-64 with Python 3.10 or newer.")
@@ -48,17 +49,13 @@ def desktop_path(path):
         value = value.replace(char, '\\' + char)
     return value.replace("%", "%%").replace("\\", "\\\\")
 
-def aquatune_archive(path):
-    if not path.is_file() or path.is_symlink() or not is_zipfile(path):
-        return False
-    with ZipFile(path) as current:
-        return {"__main__.py", "aquatune/__main__.py", "aquatune/clients.py", "aquatune/__init__.py"} <= set(current.namelist())
-
 for directory in (prefix, prefix / "share", app.parent, app, bin_dir, applications):
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
         conflict(directory)
 linked = cli.is_symlink() and cli.readlink() == app / "aquatune"
-legacy_cli = aquatune_archive(cli)
+legacy_cli = (not cli.is_symlink() and cli.is_file() and
+              hashlib.sha256(cli.read_bytes()).hexdigest() ==
+              "bf4e44991ebda18326d217974473053cd231ab5211f6d3d0d2a53be99dc1af63")
 if os.path.lexists(cli) and not (linked or legacy_cli):
     conflict(cli)
 launcher = (
@@ -68,22 +65,28 @@ launcher = (
 ).encode()
 if entry.is_symlink() or (entry.exists() and entry.read_bytes() != launcher):
     conflict(entry)
-if receipt.is_symlink():
+if receipt.is_symlink() or (receipt.exists() and not receipt.is_file()):
     conflict(receipt)
 owned = json.loads(receipt.read_bytes()) if receipt.is_file() else {}
-legacy = (not receipt.exists() and linked and aquatune_archive(app / "aquatune")
-          and (app / "spotifast").is_file() and entry.is_file())
-if app.is_dir() and any(app.iterdir()) and not (owned or legacy):
+if app.is_dir() and any(app.iterdir()) and not (isinstance(owned, dict) and owned):
     conflict(app)
 with ZipFile(source) as archive:
     template = archive.read("aquatune.desktop").decode()
     protocol = template.replace("Exec=aquatune open", 'Exec="' + desktop_path(cli) + '" open')
     protocol = protocol.replace("Icon=aquatune", "Icon=" + str(app / "aquatune.png")).encode()
-    old_handler = template.replace("Exec=aquatune open", 'Exec="' + desktop_path(cli) +
-        '" --spotifast-bin "' + desktop_path(bin_dir / "spotifast") + '" open').encode()
-    if handler.is_symlink() or (handler.exists() and handler.read_bytes() not in (
-        (protocol, old_handler) if legacy_cli else (protocol,)
-    )):
+    if handler.is_symlink() or (handler.exists() and not handler.is_file()):
+        conflict(handler)
+    if legacy_cli:
+        safe = str(bin_dir).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"')
+        previous = (
+            f'Exec="{safe}/aquatune" --spotifast-bin "{safe}/spotifast" open',
+            f"Exec={cli} --spotifast-bin {bin_dir / 'spotifast'} open",
+        )
+        if not handler.is_file() or handler.read_bytes() not in (
+            template.replace("Exec=aquatune open", line).encode() for line in previous
+        ):
+            conflict(handler)
+    elif handler.exists() and handler.read_bytes() != protocol:
         conflict(handler)
     names = archive.namelist()
     for name in names:
@@ -91,23 +94,15 @@ with ZipFile(source) as archive:
         if target.is_symlink() or any(p.is_symlink() or (p.exists() and not p.is_dir())
                                       for p in target.parents if p.is_relative_to(app)):
             conflict(target)
-        if target.exists() and not (target.is_file() and (
-            (legacy and name not in ("aquatune.desktop", "aquatune.png"))
-            or owned.get(name) == hashlib.sha256(target.read_bytes()).hexdigest()
-        )):
+        if target.exists() and (not target.is_file() or
+                                owned.get(name) != hashlib.sha256(target.read_bytes()).hexdigest()):
             conflict(target)
 app.parent.mkdir(parents=True, exist_ok=True)
 bin_dir.mkdir(parents=True, exist_ok=True)
 applications.mkdir(parents=True, exist_ok=True)
 
-def replace_link(dest, target):
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        new = Path(tmp) / dest.name
-        new.symlink_to(target)
-        new.replace(dest)
-
-with tempfile.TemporaryDirectory(dir=app.parent) as tmp:
-    stage = Path(tmp)
+with ExitStack() as temporary:
+    stage = Path(temporary.enter_context(tempfile.TemporaryDirectory(dir=app.parent)))
     with ZipFile(source) as archive:
         archive.extractall(stage)
     for name in ("aquatune", "spotifast"):
@@ -119,21 +114,31 @@ with tempfile.TemporaryDirectory(dir=app.parent) as tmp:
                     stage / "python"], check=True)
     files = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest() for name in names}
     (stage / receipt.name).write_text(json.dumps(files), encoding="utf-8")
-    app.mkdir(exist_ok=True)
-    for name in [*names, receipt.name]:
-        target = app / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        (stage / name).replace(target)
-replace_link(cli, app / "aquatune")
-alias = bin_dir / "spotifast"
-if legacy and alias.is_symlink() and alias.readlink() == app / "spotifast":
-    alias.unlink()
-for path, data in ((entry, launcher), (handler, protocol)):
-    if not path.exists() or path.read_bytes() != data:
-        with tempfile.TemporaryDirectory(dir=applications) as tmp:
-            new = Path(tmp) / path.name
+    changes = [(stage / name, app / name) for name in names]
+    if not linked:
+        new = Path(temporary.enter_context(tempfile.TemporaryDirectory(dir=bin_dir))) / cli.name
+        new.symlink_to(app / "aquatune")
+        changes.append((new, cli))
+    for path, data in ((entry, launcher), (handler, protocol)):
+        if not path.exists() or path.read_bytes() != data:
+            new = Path(temporary.enter_context(tempfile.TemporaryDirectory(dir=applications))) / path.name
             new.write_bytes(data)
-            new.replace(path)
+            changes.append((new, path))
+    changes.append((stage / receipt.name, receipt))
+    with ExitStack() as rollback:
+        for new, target in changes:
+            for parent in reversed(target.parents):
+                if parent.is_relative_to(app) and not parent.exists():
+                    parent.mkdir()
+                    rollback.callback(parent.rmdir)
+            if target.exists():
+                backup = new.with_name(new.name + ".old")
+                target.replace(backup)
+                rollback.callback(backup.replace, target)
+            else:
+                rollback.callback(target.unlink, missing_ok=True)
+            new.replace(target)
+        rollback.pop_all()
 print("Marketplace is built into Spotifast (AquaTune).", flush=True)
 if shutil.which("aquatune") != str(cli):
     print('For this shell run: export PATH="$HOME/.local/bin:$PATH"', flush=True)

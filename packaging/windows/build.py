@@ -95,13 +95,8 @@ def main():
         with ZipFile(DIST / f"AquaTune-{VERSION}-windows-x64.zip", "w", ZIP_DEFLATED) as archive:
             for path in files:
                 archive.write(path, path.relative_to(work))
-        # Uninstall only files in the distribution, never arbitrary user files.
-        dirs = sorted((p for p in folder.rglob("*") if p.is_dir()), reverse=True)
-        with (work / "uninstall.nsh").open("w", encoding="utf-8") as script:
-            for cmd, paths in (("Delete", files), ("RMDir", dirs)):
-                for path in paths:
-                    name = str(path.relative_to(folder)).replace("/", "\\")
-                    print(f'{cmd} "$INSTDIR\\{name}"', file=script)
+        (folder / "bin").mkdir()
+        (folder / "bin/aquatune.cmd").write_bytes(b'@"%~dp0..\\aquatune.exe" %*\r\n')
         prefix = "/" if sys.platform == "win32" else "-"
         subprocess.run(
             [
