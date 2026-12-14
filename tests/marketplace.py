@@ -92,7 +92,7 @@ def web_host_actions(browser):
     ):
         page.evaluate("queued.disabled = false")
         page.get_by_role("button", name="Queued").click()
-        page.evaluate(change)
+        page.evaluate("() => {" + change + ";}")
         page.evaluate("updatePlayer(first, {}, true)")
         assert page.evaluate("sent.splice(0)") == [{"action": "refresh"}]
     page.close()
