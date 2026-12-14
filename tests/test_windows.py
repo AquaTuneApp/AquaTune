@@ -219,6 +219,30 @@ class WindowsIntegration(unittest.TestCase):
             self.assertEqual(button(native.installed(self.store))["label"], "Loop · set A")
 
     @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
+    def test_startup_reads_playback_after_another_plugin_changes_tracks(self):
+        skip = b'AquaTune.register({id:"skip", setup({player}) { player.next(); }});'
+        rewind = b"""AquaTune.register({id:"rewind", setup({player}) {
+            player.seek(player.snapshot().positionMs - 10000);
+        }});"""
+        for name, code in (("skip.js", skip), ("rewind.js", rewind)):
+            market.collect(market.direct(name), name, None, lambda _: code).save(self.store, enable=True)
+        state = {"title": "First", "position": 35000, "duration": 180000}
+        commands = []
+
+        def control(action, value, **kwargs):
+            commands.append((action, value))
+            if action == "next":
+                state.update(title="Second", position=0)
+
+        with (
+            patch.object(engine.Player, "read", side_effect=lambda **_: state.copy()),
+            patch.object(engine.Player, "control", side_effect=control),
+            self.running_engine(mock_read=False),
+        ):
+            engine.runtime_query(self.store)
+            self.assertEqual(commands, [("next", None), ("seek-to", 0)])
+
+    @unittest.skipUnless(importlib.util.find_spec("quickjs"), "quickjs-ng not installed")
     def test_control_reads_playback_after_another_plugin_changes_tracks(self):
         skip = b"""Spicetify.Player.addEventListener("onprogress", () => {
             if (Spicetify.Player.getProgress() === 36000) Spicetify.Player.next();

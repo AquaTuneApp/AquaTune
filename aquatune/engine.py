@@ -188,7 +188,8 @@ def run(store, args):
                     deadline = min(deadline, request["deadline"])
                 current = version(store.path), version(root / "files")
                 state = None
-                if current != loaded:
+                changed = current != loaded
+                if changed:
                     profile = store.read()
                     config = runtime.config(profile)
                     approved_items = {
@@ -199,38 +200,33 @@ def run(store, args):
                     contexts = {k: v for k, v in contexts.items() if approved_items.get(k) == active[k]}
                     report = {k: report[k] for k in contexts if k in report}
                     active = approved_items
-                    for key in active:
-                        try:
-                            if key in contexts:
-                                if approved(key):
-                                    contexts[key].configure(config)
+                for key in active:
+                    try:
+                        plugin = contexts.get(key)
+                        if plugin is None:
+                            if not changed:
                                 continue
                             item = profile["items"][key]
                             if item.get("web") or item.get("module"):
                                 report[key] = {"web": True}
                                 continue
                             script = store.get(item["files"]["main"]).decode("utf-8-sig")
-                            if state is None:
-                                state = player.read(deadline=deadline)
-                            if state.get("error") or not approved(key):
-                                continue
-                            contexts[key] = Extension(
+                        if state is None and time.monotonic() < deadline:
+                            state = player.read(deadline=deadline)
+                        if state is None or state.get("error") or time.monotonic() >= deadline:
+                            break
+                        if not approved(key):
+                            report.pop(key, None)
+                            continue
+                        if plugin is None:
+                            contexts[key] = plugin = Extension(
                                 store, key, script, state, source=item["source"], config=config
                             )
-                        except Exception as exc:
-                            contexts.pop(key, None)
-                            report[key] = {"note": str(exc)[:240]}
-                    if state is None or not state.get("error"):
-                        loaded = current
-                for key, plugin in list(contexts.items()):
-                    if state is None and time.monotonic() < deadline:
-                        state = player.read(deadline=deadline)
-                    if state is None or state.get("error") or time.monotonic() >= deadline:
-                        break
-                    if not approved(key):
-                        report.pop(key, None)
-                        continue
-                    try:
+                        elif changed:
+                            plugin.configure(config)
+                        if changed and not approved(key):
+                            report.pop(key, None)
+                            continue
                         control = request.get("control") if request.get("key") == key else None
                         result = plugin.step(state, control)
                         for cmd in result.pop("commands", []):
@@ -244,7 +240,9 @@ def run(store, args):
                         report[key] = result
                     except Exception as exc:
                         report[key] = {"note": str(exc)[:240]}
-                        del contexts[key]
+                        contexts.pop(key, None)
+                else:
+                    loaded = current
                 if conn:
                     with conn:
                         reply = {"running": True, "items": report}

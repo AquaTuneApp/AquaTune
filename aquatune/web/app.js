@@ -26,7 +26,8 @@ for (const el of $$("[data-icon]")) icon(el, el.dataset.icon);
       parent.postMessage({type:"aquatune-leave"}, window.origin);
   });
 }
-const api = (method, data = {}) => window.parent.AquaTuneCatalog.request(method,data);
+const catalog = window.parent.AquaTuneCatalog;
+const api = (method, data = {}) => catalog.request(method,data);
 function node(tag, text, cls) {
   const el = document.createElement(tag);
   if (text) el.textContent = text;
@@ -75,7 +76,7 @@ for (const el of $$("[data-tab]")) el.onclick = () => tab(el.dataset.tab);
 
 let profile, kind = "extension", results;
 function packageDetails(id, item) {
-  const scope = id.startsWith("local:") ? "Local to Spotify" : "Shared profile";
+  const scope = catalog.isShared(id) ? "Shared profile" : "Local to Spotify";
   const version = item.revision ? "Revision " + item.revision :
     Object.entries(item.files || {}).map(([part, hash]) => part + " SHA-256 " + hash).join(" · ");
   return [scope, item.kind, item.source, version].filter(Boolean).join(" · ");
@@ -212,8 +213,7 @@ async function listing(repo, requestedKind) {
   const result = await dialogRequest("Reading manifest…", () => api("listing", {repo,kind:requestedKind}));
   if (!result) return;
   const {revision,entries} = result;
-  if (entries.length === 1 && Object.values(profile.items).some(i =>
-    i.kind === requestedKind && i.name === entries[0].name && i.source.toLowerCase() === repo.toLowerCase())) {
+  if (entries.length === 1 && catalog.installed(profile.items, requestedKind, entries[0].name, repo)) {
     tab("library");
     return;
   }
@@ -262,7 +262,7 @@ function cover(repo, index) {
 }
 function search() {
   const query = $("#query").value.trim().replace(/^https:\/\/github.com\//, "").replace(/\/$/, "");
-  if (/^[\w.-]+\/[\w.-]+$/.test(query)) {
+  if (catalog.isRepo(query)) {
     listing(query,kind).catch(failure);
     if (results?.kind !== kind) topics("", 1);
   } else topics(query, 1);

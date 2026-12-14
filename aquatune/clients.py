@@ -151,14 +151,20 @@ def check_fast_running():
         raise PlayerOpen("Quit Spotifast (including its tray icon) before changing theme selection")
 
 
+def check_spotify_running():
+    if running("Spotify.exe" if sys.platform == "win32" else "spotify"):
+        raise PlayerOpen("Quit Spotify (including its tray icon) before changing its interface")
+
+
 def setup(store, explicit=None):
     """Activate the bundled Marketplace without terminating a running player."""
     path = spotify_root(explicit)
     if not path:
         return "Spotify not found. After its first launch, quit it and run aquatune setup."
-    if running("Spotify.exe" if sys.platform == "win32" else "spotify"):
+    try:
+        spotify(store, path, "apply")
+    except PlayerOpen:
         return "Spotify is open. Quit it and run aquatune setup."
-    spotify(store, path, "apply")
     return "Spotify is ready. Open Marketplace beside Home."
 
 
@@ -353,8 +359,8 @@ def private_spotify(target, apps):
 def spotify(store, path, action, *, refresh=False):
     if not path:
         raise Error("Spotify Desktop not found. Pass --spotify-path /path/to/spotify")
-    if action != "backup" and running("Spotify.exe" if sys.platform == "win32" else "spotify"):
-        raise Error("Quit Spotify (including its tray icon) before changing its interface")
+    if action != "backup":
+        check_spotify_running()
     apps = spotify_apps(path)
     folder = apps / "xpui"
     unpacked = (folder / "index.html").is_file()
@@ -421,4 +427,5 @@ def spotify(store, path, action, *, refresh=False):
             changes[state] = encode(
                 {"original": old["original"], "installed": digest(changes[target]), "assets": hashes}
             )
+        check_spotify_running()
         return str(target)

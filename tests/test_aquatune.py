@@ -94,6 +94,13 @@ class Project(unittest.TestCase):
         self.cli("install", str(self.path / "Ocean"))
         self.cli("theme", "ocean", "--scheme", "Night")
         self.assertIn("Selected: ocean Night", self.cli("theme"))
+        before = self.store.read()
+        for key in ("ocean", "paper"):
+            with self.subTest(key=key), self.assertRaises(Error):
+                self.cli("theme", key, "--scheme", "")
+            self.assertEqual(self.store.read(), before)
+        self.cli("theme", "ocean")
+        self.assertEqual(runtime.config(self.store.read())["color_scheme"], "Day")
 
     def test_stage_integrity(self):
         key = self.local().save(self.store)
@@ -316,7 +323,8 @@ class Project(unittest.TestCase):
         with patch.object(market, "download", side_effect=resources.__getitem__):
             search = {"op": "search", "kind": "theme"}
             with patch.object(market, "search", return_value=[]):
-                self.assertEqual(native.page(self.store, self.args, search)["kind"], "theme")
+                page = native.page(self.store, self.args, {**search, "query": "sea", "page": 2})
+                self.assertEqual((page["kind"], page["query"]), ("theme", "sea"))
             direct = {**search, "query": "octo/set"}
             result = native.page(self.store, self.args, direct)
             self.assertTrue(result["prompt"])
@@ -437,6 +445,9 @@ class Project(unittest.TestCase):
             {**theme, "schemes": None},
             {**theme, "usercss": ""},
             {**theme, "usercss": "missing.css"},
+            {**theme, "include": ["missing.js"]},
+            {**theme, "include": ["clock.js"]},
+            {**timer, "include": "missing.js"},
         ):
             write(root / "manifest.json", encode([clock, invalid]))
             for cmd in ("check", "pack"):
@@ -519,6 +530,46 @@ class Project(unittest.TestCase):
         with self.assertRaisesRegex(Error, "Invalid xpui"):
             self.cli("setup")
         self.assertEqual(archive.read_bytes(), b"corrupt")
+
+    def test_spotify_starts_during_preparation(self):
+        for target in (self.apps / "xpui.spa", self.apps / "xpui/index.html"):
+            if target.suffix == ".spa":
+                with ZipFile(target, "w") as archive:
+                    archive.writestr("index.html", "<body>player</body>")
+                prepare = "pack"
+            else:
+                write(target, b"<body>player</body>")
+                prepare = "assets"
+            original = target.read_bytes()
+            record = clients.record(self.store, "spotify", target)
+            build = getattr(clients, prepare)
+
+            def start_player(*args):
+                result = build(*args)
+                self.running.return_value = True
+                return result
+
+            with patch.object(clients, prepare, side_effect=start_player):
+                self.running.return_value = False
+                self.assertIn("Spotify is open", self.cli("setup"))
+                self.assertFalse(record.exists())
+                self.running.return_value = False
+                with self.assertRaisesRegex(Error, "Quit Spotify"):
+                    self.cli("apply", "spotify")
+            self.assertEqual(target.read_bytes(), original)
+            self.assertFalse(record.exists())
+            self.assertEqual(list(target.parent.iterdir()), [target])
+            self.running.return_value = False
+            self.cli("apply", "spotify")
+            snapshot = {p: p.read_bytes() for p in [record, *target.parent.iterdir()]}
+            self.running.side_effect = [False, True]
+            with self.assertRaisesRegex(Error, "Quit Spotify"):
+                self.cli("restore", "spotify")
+            self.assertEqual({p: p.read_bytes() for p in snapshot}, snapshot)
+            self.running.side_effect = None
+            self.cli("restore", "spotify")
+            self.assertEqual(target.read_bytes(), original)
+            target.unlink()
 
     @unittest.skipUnless(sys.platform == "linux", "Linux file permissions")
     def test_relative_spotify_paths_check_ancestors_above_the_working_directory(self):

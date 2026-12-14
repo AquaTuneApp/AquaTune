@@ -104,6 +104,37 @@ class PluginDevelopment(unittest.TestCase):
         with self.assertRaisesRegex(Error, "click failed"):
             develop.test_plugin(self.project, 1)
 
+    def test_simulation_ignores_browser_apis_in_comments_and_strings(self):
+        self.create()
+        with (self.project / "rewind-ten.js").open("a") as script:
+            script.write(r"""
+                // import() is unavailable here
+                /* Spicetify.React
+                   Spicetify.CosmosAsync */
+                const message = "Don't call Spicetify.ReactDOM";
+                const example = 'An escaped quote \' followed by import("missing")';
+                const hint = `Spicetify.React and ${"import()"}`;
+            """)
+        self.assertEqual(market.install_source(str(self.project)).meta["notes"], [])
+        self.load("")
+        with redirect_stdout(io.StringIO()) as stdout:
+            develop.test_plugin(self.project, 1)
+        self.assertEqual(json.loads(stdout.getvalue())["commands"], [{"action": "seek-to", "value": 25}])
+
+    def test_simulation_rejects_executable_browser_dependencies(self):
+        self.create()
+        for code in (
+            'import("./module.js")',
+            "Spicetify.React.createElement('div')",
+            "Spicetify.ReactDOM.render()",
+            "Spicetify.CosmosAsync.get()",
+            "`value: ${Spicetify.React.version}`",
+        ):
+            with self.subTest(code=code):
+                (self.project / "rewind-ten.js").write_text(code)
+                with self.assertRaisesRegex(Error, "standalone"):
+                    develop.test_plugin(self.project)
+
     def test_unsupported_sdk_version(self):
         self.create()
         path = self.project / "manifest.json"

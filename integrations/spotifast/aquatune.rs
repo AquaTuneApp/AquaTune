@@ -15,12 +15,29 @@ struct Catalog {
     page: Value,
     generation: usize,
     page_id: usize,
-    back: Option<(usize, Value)>,
+    back: Vec<(usize, Value)>,
 }
 
 impl Catalog {
     fn installing(&self) -> bool {
         self.pending.as_deref() == Some("install") || self.page["restart"] == true
+    }
+
+    fn remember(&mut self) {
+        self.back.push((self.page_id, self.page.take()));
+    }
+
+    fn go_back(&mut self) -> bool {
+        let Some((id, page)) = self.back.pop() else {
+            return false;
+        };
+        if let Some(query) = page["query"].as_str() {
+            self.query = query.to_owned();
+        }
+        self.page = page;
+        self.page_id = id;
+        self.pending = None;
+        true
     }
 }
 
@@ -71,21 +88,17 @@ fn load(ctx: egui::Context, shared: Shared, mut action: Value) {
     let Ok(mut state) = shared.lock() else { return };
     state.generation += 1;
     if action["op"] == "back" {
-        if let Some((generation, page)) = state.back.take() {
-            state.page = page;
-            state.page_id = generation;
-            state.pending = None;
+        if state.go_back() {
             return;
         }
+        state.query.clear();
         action = json!({"op":"search","kind":state.kind});
     }
     if matches!(
         action["op"].as_str(),
         Some("download" | "listing" | "review")
     ) {
-        state.back = Some((state.page_id, state.page.clone()));
-    } else if action["op"] == "search" {
-        state.back = None;
+        state.remember();
     }
     state.pending = action["op"].as_str().map(str::to_owned);
     let current = state.generation;
@@ -97,12 +110,15 @@ fn load(ctx: egui::Context, shared: Shared, mut action: Value) {
         {
             if page["kind"] == "installed" {
                 state.kind = "installed".to_owned();
-                state.back = None;
-            } else if action["op"] == "search"
-                && (page["listing"] == true || page["prompt"] == true)
-                && state.page["kind"] == action["kind"]
-            {
-                state.back = Some((state.page_id, state.page.clone()));
+                state.back.clear();
+            } else if action["op"] == "search" {
+                if page["listing"] == true || page["prompt"] == true {
+                    if state.page["kind"] == action["kind"] {
+                        state.remember();
+                    }
+                } else {
+                    state.back.clear();
+                }
             }
             if action["op"] == "control" && page["error"] == true {
                 state.page["title"] = page["title"].clone();
@@ -374,7 +390,7 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
                     if ui.selectable_label(state.kind == kind, label).clicked() {
                         state.kind = kind.to_owned();
                         state.query.clear();
-                        state.back = None;
+                        state.back.clear();
                         action = Some(if kind == "installed" {
                             json!({"op":"installed"})
                         } else {
@@ -407,7 +423,7 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
                 return;
             }
             let (generation, body) = if prompt {
-                let Some((n, v)) = state.back.as_ref() else {
+                let Some((n, v)) = state.back.last() else {
                     return;
                 };
                 (*n, v)
@@ -437,7 +453,7 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
         }
     }
     if back && !action.as_ref().is_some_and(|a| a["op"] == "install") {
-        if state.back.is_some() || prompt || state.page["listing"] == true {
+        if !state.back.is_empty() || prompt || state.page["listing"] == true {
             action = Some(json!({"op":"back"}));
         } else {
             close(&ctx);
@@ -451,11 +467,33 @@ pub(super) fn page(app: &mut crate::app::App, ui: &mut egui::Ui) -> bool {
         )
     }) {
         state.kind = "installed".to_owned();
-        state.back = None;
+        state.back.clear();
     }
     drop(state);
     if let Some(action) = action {
         load(ctx, shared, action);
     }
     true
+}
+
+#[test]
+fn download_preserves_the_listing_and_search_results() {
+    let mut catalog = Catalog {
+        page: json!({"kind":"theme","query":"sea","rows":[{"name":"owner/coast"}]}),
+        page_id: 7,
+        ..Catalog::default()
+    };
+    catalog.remember();
+    catalog.page = json!({"listing":true,"title":"owner/coast"});
+    catalog.page_id = 8;
+    catalog.remember();
+    catalog.page = json!({"prompt":true});
+    assert!(catalog.go_back());
+    assert_eq!(catalog.page["title"], "owner/coast");
+    assert_eq!(catalog.page_id, 8);
+    assert!(catalog.go_back());
+    assert_eq!(catalog.page["rows"][0]["name"], "owner/coast");
+    assert_eq!(catalog.query, "sea");
+    assert_eq!(catalog.page_id, 7);
+    assert!(!catalog.go_back());
 }

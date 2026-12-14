@@ -18,7 +18,9 @@ def config(profile):
     return {
         "version": __version__,
         "current_theme": theme.get("name", profile["theme"]),
-        "color_scheme": profile["scheme"] or next(iter(theme.get("schemes", [])), ""),
+        "color_scheme": (
+            next(iter(theme.get("schemes", [])), "") if profile["scheme"] is None else profile["scheme"]
+        ),
         "extensions": [
             item["name"] for item in items.values() if item["kind"] == "extension" and item["enabled"]
         ],

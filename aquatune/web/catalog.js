@@ -8,7 +8,10 @@ window.AquaTuneCatalog = (() => {
   const read = () => JSON.parse(localStorage.getItem(storageKey) || '{"items":{},"overrides":{}}');
   const commit = data => localStorage.setItem(storageKey, JSON.stringify(data));
   const check = (condition, message) => { if (!condition) throw Error(message); };
-  const repoPattern = /^[a-zA-Z0-9_-][\w.-]*\/[a-zA-Z0-9_-][\w.-]*$/;
+  const isRepo = value => /^[a-zA-Z0-9_-][\w.-]*\/[a-zA-Z0-9_-][\w.-]*$/.test(value);
+  const isShared = key => Object.hasOwn(base.items, key);
+  const installed = (items, kind, name, source) => Object.values(items).some(item =>
+    item.kind === kind && item.name === name && item.source.toLowerCase() === source.toLowerCase());
   const token = () => crypto.randomUUID();
   const maxFile = 4 * 1024 * 1024;
   const decode = bytes => new TextDecoder("utf-8",{fatal:true}).decode(bytes);
@@ -35,7 +38,7 @@ window.AquaTuneCatalog = (() => {
   }
   const github = async path => JSON.parse((await get("https://api.github.com/" + path)).text);
   async function pin(repo, branch = "HEAD") {
-    check(repoPattern.test(repo),"Invalid repository");
+    check(isRepo(repo),"Invalid repository");
     if (/^[0-9a-f]{40}$/.test(branch)) return branch;
     const commits = await github("repos/" + repo + "/commits?per_page=1&sha=" + encodeURIComponent(branch));
     check(/^[0-9a-f]{40}$/.test(commits[0]?.sha),"Missing commit");
@@ -127,9 +130,14 @@ window.AquaTuneCatalog = (() => {
     }
     check(!Object.values(content).some(text => /^\s*<(?:html|!doctype)/i.test(text)),"Unexpected HTML file");
     if (content.main) {
-      if (/\bimport\s*\(/.test(content.main)) notes.push("Downloads additional code at runtime. The checksum covers only the loader.");
+      const literals = /\/\/[^\r\n\u2028\u2029]*|\/\*.*?\*\/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/gs;
+      const code = content.main.replace(literals, token => {
+        if (token[0] !== "`") return " ";
+        return Array.from(token.matchAll(/(?<!\\)\$\{(.*?)\}/gs), m => m[1].replace(literals, " ")).join(" ");
+      });
+      if (/\bimport\s*\(/.test(code)) notes.push("Downloads additional code at runtime. The checksum covers only the loader.");
       if (source.toLowerCase() === "spikerko/spicy-lyrics") notes.push("Spicy Lyrics may require a Spotify session API unavailable in AquaTune. The author requests consent before use.");
-      const missing = [...content.main.matchAll(/\bSpicetify\s*\.\s*([A-Za-z_]\w*)/g)]
+      const missing = [...code.matchAll(/\bSpicetify\s*\.\s*([A-Za-z_]\w*)/g)]
         .map(m => m[1]).filter(k => !(k in (window.Spicetify || {})));
       if (missing.length) notes.push("Additional APIs required: " + [...new Set(missing)].join(", "));
     }
@@ -147,7 +155,7 @@ window.AquaTuneCatalog = (() => {
   function profile(data) {
     const items = {...data.items,...base.items};
     for (const [key,override] of Object.entries(data.overrides)) {
-      if (!Object.hasOwn(base.items,key)) continue;
+      if (!isShared(key)) continue;
       const denied = override === false || override === null;
       if (!denied && (!base.items[key].identity || override?.identity !== base.items[key].identity)) continue;
       const enabled = denied ? override : override.enabled;
@@ -156,10 +164,10 @@ window.AquaTuneCatalog = (() => {
     }
     const selected = data.theme;
     const local = Object.hasOwn(base.builtins, selected) || (items[selected]?.kind === "theme" &&
-      (!Object.hasOwn(base.items, selected) || data.themeIdentity === items[selected].identity));
+      (!isShared(selected) || data.themeIdentity === items[selected].identity));
     let theme = local ? selected : base.theme;
     if (!Object.hasOwn(base.builtins,theme) && items[theme]?.kind !== "theme") theme = "lagoon";
-    const scheme = items[theme] ? (local ? data.scheme : base.scheme) || items[theme].schemes[0] : null;
+    const scheme = items[theme] ? (local ? data.scheme : base.scheme) ?? items[theme].schemes[0] : null;
     return {...base,items,css:data.css || "",downloads:data.downloads || {},theme,scheme};
   }
   async function request(op, input) {
@@ -185,7 +193,7 @@ window.AquaTuneCatalog = (() => {
     if (op === "install") {
       const pkg = data.downloads?.[input.ticket];
       check(pkg,"Review package again");
-      check(!Object.values(p.items).some(other => other.name === pkg.name),"Already installed");
+      check(!installed(p.items, pkg.kind, pkg.name, pkg.source),"Already installed");
       const id = "local:" + token();
       pkg.enabled = pkg.kind === "extension";
       if (pkg.kind === "theme") {
@@ -197,7 +205,7 @@ window.AquaTuneCatalog = (() => {
       delete data.downloads[input.ticket];
     } else if (op === "enable" || op === "disable" || op === "remove") {
       check(Object.hasOwn(p.items,key),"Package unavailable");
-      if (Object.hasOwn(base.items,key)) data.overrides[key] = {
+      if (isShared(key)) data.overrides[key] = {
         identity:base.items[key].identity, enabled:op === "remove" ? null : op === "enable"
       };
       else if (op === "remove") delete data.items[key];
@@ -205,10 +213,10 @@ window.AquaTuneCatalog = (() => {
       if (op === "remove" && data.theme === key) { delete data.theme; delete data.themeIdentity; delete data.scheme; }
     } else if (op === "theme") {
       check(Object.hasOwn(base.builtins,key) || p.items[key]?.kind === "theme","Theme unavailable");
-      check(!input.scheme || p.items[key]?.schemes.includes(input.scheme),"Scheme unavailable");
+      check(input.scheme == null || p.items[key]?.schemes.includes(input.scheme),"Scheme unavailable");
       data.theme = key;
       data.themeIdentity = base.items[key]?.identity;
-      data.scheme = input.scheme || null;
+      data.scheme = input.scheme ?? null;
     } else if (op === "apply") {
       location.reload();
       return;
@@ -261,5 +269,5 @@ window.AquaTuneCatalog = (() => {
       window.AquaTuneLoad(item, msg => window.Spicetify.showNotification(msg, true));
     }
   }
-  return {request,activate};
+  return {request,activate,isShared,installed,isRepo};
 })();

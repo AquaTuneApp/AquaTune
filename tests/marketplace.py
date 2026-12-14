@@ -82,13 +82,27 @@ def web_host_actions(browser):
     ]
     page.evaluate("updatePlayer({connected:true,playing:false}, {}, false)")
     assert page.get_by_role("button", name="Select a track").is_visible()
+    page.evaluate("""() => {
+        window.queued = new Spicetify.Playbar.Button("Queued", "clock", Spicetify.Player.next);
+    }""")
+    for change in (
+        "queued.onClick = Spicetify.Player.previous",
+        "queued.disabled = true",
+        "queued.deregister()",
+    ):
+        page.evaluate("queued.disabled = false")
+        page.get_by_role("button", name="Queued").click()
+        page.evaluate(change)
+        page.evaluate("updatePlayer(first, {}, true)")
+        assert page.evaluate("sent.splice(0)") == [{"action": "refresh"}]
     page.close()
 
 
 def context_actions(page):
     page.evaluate("""() => {
         document.querySelector("main").insertAdjacentHTML("beforeend",
-            '<a data-testid="context-item-link" href="/track/playing">Playing</a>' +
+            '<div data-testid="now-playing-widget">' +
+            '<a data-testid="context-item-link" href="/track/playing">Playing</a></div>' +
             '<span id="explicit" data-uri="spotify:track:selected">Selected</span>' +
             '<a id="track" href="/track/selected?source=playlist">Track</a>' +
             '<a id="episode" href="/episode/podcast">Episode</a>' +
@@ -141,6 +155,102 @@ def context_actions(page):
         assert result == [["spotify:" + expected], "spotify:track:" + track]
         assert menu.get_by_role("button").count() == 0
         assert panel.get_by_text("Track only").count() == 1
+    page.locator("[data-testid=context-item-link]").evaluate(
+        "link => link.removeAttribute('data-testid')"
+    )
+    for kind in ("episode", "track"):
+        uri = f"spotify:{kind}:current"
+        assert panel.get_by_text("Use track", exact=True).evaluate(
+            """(button, kind) => {
+                document.querySelector('[data-testid=now-playing-widget] a').href = '/' + kind + '/current';
+                button.click();
+                return window.selection;
+            }""",
+            kind,
+        ) == [[uri], uri]
+
+
+def playback_actions(page):
+    assert (
+        page.evaluate("""() => {
+        const link = document.querySelector('[data-testid=now-playing-widget] a');
+        const calls = [];
+        for (const id of ["remove", "unload"]) {
+            const dispose = AquaTune.register({id, setup({ui, on}) {
+                const button = ui.button({label:id, onClick:() => calls.push(id)});
+                on("track", () => id === "remove" ? button.remove() : dispose());
+            }});
+            const button = [...document.querySelectorAll(".sf-action")].find(b => b.textContent === id);
+            link.href = "/track/" + id;
+            button.click();
+            dispose();
+        }
+        return calls;
+    }""")
+        == []
+    )
+    page.evaluate("""() => {
+        document.querySelector("main").insertAdjacentHTML("beforeend",
+            '<span data-testid="playback-position">0:35</span><span data-testid="playback-duration">3:00</span>');
+    }""")
+    page.add_script_tag(content=resource("starter.js").replace("__PLUGIN_ID__", "rewind"))
+    rewind = page.locator("#aquatune-panel").get_by_text("−10 s", exact=True)
+    attempts = rewind.evaluate("""button => {
+        const notices = document.querySelector(".sf-notices");
+        const duration = document.querySelector("[data-testid=playback-duration]");
+        const bar = document.createElement("div");
+        bar.dataset.testid = "playback-progressbar";
+        bar.innerHTML = '<input type="range" max="180" value="35">';
+        const attempts = [];
+        function press() {
+            notices.replaceChildren();
+            button.click();
+            attempts.push([bar.firstChild.value, notices.textContent]);
+        }
+        press();
+        duration.after(bar);
+        duration.textContent = "0:00";
+        press();
+        duration.textContent = "3:00";
+        bar.firstChild.disabled = true;
+        press();
+        bar.firstChild.disabled = false;
+        press();
+        return attempts;
+    }""")
+    for value, message in attempts[:3]:
+        assert value == "35" and "Control unavailable" in message and "25 s" not in message
+    assert attempts[3] == ["25", "Playing · 25 s"]
+    assert page.evaluate("""() => {
+        const {Menu, Player} = Spicetify;
+        const notices = document.querySelector(".sf-notices");
+        const repeat = document.querySelector("[data-testid=control-button-repeat]");
+        repeat.disabled = true;
+        const widget = document.querySelector("[data-testid=now-playing-widget]");
+        const volume = document.createElement("div");
+        volume.dataset.testid = "volume-bar";
+        volume.innerHTML = '<input type="range" value="50" max="100" disabled>';
+        widget.append(volume);
+        const calls = [];
+        for (const id of ["playpause", "skip-forward", "skip-back", "shuffle", "mute", "like"]) {
+            const target = document.createElement("button");
+            target.dataset.testid = id === "mute" ? "volume-bar-toggle-mute-button" :
+                id === "like" ? "add-button" : "control-button-" + id;
+            target.setAttribute("aria-disabled", "true");
+            target.onclick = () => calls.push(id);
+            widget.append(target);
+        }
+        for (const action of [Player.togglePlay, Player.next, Player.previous, Player.toggleMute,
+                Player.toggleHeart, Player.toggleShuffle, Player.toggleRepeat, () => Player.setVolume(.4),
+                Player.increaseVolume, Player.decreaseVolume]) {
+            notices.replaceChildren();
+            const item = new Menu.Item("Try", false, action).register();
+            item.element.click();
+            item.deregister();
+            if (!notices.textContent.includes("Control unavailable")) calls.push("missing warning");
+        }
+        return [calls, volume.firstChild.value];
+    }""") == [[], "50"]
 
 
 def exercise(browser):
@@ -213,7 +323,7 @@ def exercise(browser):
             if url == raw + "a.js":
                 pending.append(route)
                 return
-            if url == raw + "b.js":
+            if url in (raw + "b.js", palettes + "b.js"):
                 return route.fulfill(body=WIDGETS, headers=cors)
             if url in (raw + "color.ini", palettes + "color.ini"):
                 return route.fulfill(body=PALETTE, headers=cors)
@@ -254,6 +364,16 @@ def exercise(browser):
         assert colors()[0] == "#aabbcc"
         page.evaluate("AquaTuneCatalog.request('enable',{id:'clock'})")
         page.evaluate("AquaTuneCatalog.request('theme',{id:'ocean',scheme:'2024'})")
+        for key in ("ocean", "paper"):
+            assert page.evaluate(
+                """async id => {
+                const request = AquaTuneCatalog.request;
+                const rejected = await request("theme", {id,scheme:""}).then(() => false, () => true);
+                const {theme,scheme} = await request("profile",{});
+                return [rejected,theme,scheme];
+            }""",
+                key,
+            ) == [True, "ocean", "2024"]
         page.reload()
         assert page.evaluate("window.clock") == "original"
         assert colors()[0] == "#ddeeff"
@@ -322,6 +442,7 @@ def exercise(browser):
         assert page.evaluate("mode") == 2
         assert page.get_by_role("status").get_by_text("Repeat mode unavailable: context").is_visible()
         context_actions(page)
+        playback_actions(page)
         page.evaluate("""() => {
             history.replaceState({music:"previous"}, "", "/index.html?previous");
             history.pushState({music:"current"}, "", "/index.html");
@@ -374,6 +495,11 @@ def exercise(browser):
         download = frame.locator("article button")
         dialog = frame.get_by_role("dialog")
         query = frame.locator("#query")
+        query.fill("./clock")
+        with page.expect_request("**/search/repositories?*clock*"):
+            query.press("Enter")
+        frame.get_by_text("Search results", exact=True).wait_for()
+        assert not dialog.is_visible()
         query.fill("delayed")
         with page.expect_request("**/search/repositories?*delayed*"):
             query.press("Enter")
@@ -421,6 +547,13 @@ def exercise(browser):
         with page.expect_navigation():
             dialog.get_by_role("button", name="Install & restart").click()
         page.wait_for_function("window.downloaded === 'second'")
+        page.evaluate("""() => {
+            const key = "aquatune.catalog.v1", data = JSON.parse(localStorage.getItem(key));
+            const [id] = Object.keys(data.items);
+            data.items[crypto.randomUUID()] = data.items[id];
+            delete data.items[id];
+            localStorage.setItem(key, JSON.stringify(data));
+        }""")
         responses = {raw + "manifest.json": encode(manifest), raw + "b.js": WIDGETS.encode()}
         with patch.object(market, "download", side_effect=responses.__getitem__):
             shared = market.remote("example/widgets", "Widgets", ref=SHA)
@@ -467,6 +600,23 @@ def exercise(browser):
         with page.expect_navigation():
             dialog.get_by_role("button", name="Install & restart").click()
         assert colors() == ["#aabbcc", "#ffffff", "12,34,56"]
+        manifest[2]["name"] = "Widgets"
+        assert page.evaluate(
+            """async revision => {
+            const request = AquaTuneCatalog.request;
+            for (const [repo,kind] of [["example/widgets","theme"], ["example/palettes","extension"]]) {
+                const {ticket} = await request("inspect",{repo,kind,revision,name:"Widgets"});
+                await request("install",{ticket});
+            }
+            const {items} = await request("profile",{});
+            return Object.values(items).filter(i => i.name === "Widgets").map(i => [i.source,i.kind]).sort();
+        }""",
+            SHA,
+        ) == [
+            ["example/palettes", "extension"],
+            ["example/widgets", "extension"],
+            ["example/widgets", "theme"],
+        ]
         manifest.append({"name": "First", "main": "another.js"})
         frame.locator("[data-kind=extension]").click()
         download.click()

@@ -103,6 +103,8 @@ def check(root, pack=False):
             raise Error("Declare an extension main or theme files in separate entries")
         if "usercss" in entry and not entry["usercss"]:
             raise Error("Expected a CSS file for usercss")
+        if "include" in entry:
+            raise Error("Local projects do not support include. Package companion scripts separately.")
         pkg = market.collect(entry, root.name, None, lambda f: market.local(root, f))
         for part, blob in pkg.files.items():
             contents[market.relative(entry[part])] = blob

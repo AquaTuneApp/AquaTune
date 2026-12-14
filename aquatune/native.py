@@ -109,6 +109,7 @@ def page(store, args, data):
             "rows": rows,
             "grid": True,
             "kind": kind,
+            "query": query,
         }
     if op == "listing":
         repo = data["repo"]

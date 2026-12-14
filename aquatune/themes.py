@@ -54,13 +54,13 @@ def palette(store, p):
         if item.get("kind") != "theme":
             raise Error(f"Unknown theme {key}")
         choices = schemes(store.get(item["files"]["schemes"]))
-        name = p["scheme"] or next(iter(choices))
+        name = next(iter(choices)) if p["scheme"] is None else p["scheme"]
         if name not in choices:
             raise Error(f"Choose a scheme from {', '.join(choices)}")
         base.update(choices[name])
         if "usercss" in item["files"]:
             css = store.get(item["files"]["usercss"]).decode("utf-8-sig")
-    elif p["scheme"]:
+    elif p["scheme"] is not None:
         raise Error("Built-in themes have one scheme")
     return base, css
 

@@ -176,11 +176,24 @@ def choose(entries, name):
 
 def scan(code):
     """Hints only. Dynamic lookups are not reliably detectable."""
+    literals = re.compile(
+        r"""//[^\r\n\u2028\u2029]*|/\*.*?\*/|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`""",
+        flags=re.S,
+    )
+
+    def expressions(match):
+        if not match[0].startswith("`"):
+            return " "
+        parts = re.findall(r"(?<!\\)\$\{(.*?)\}", match[0], re.S)
+        return " ".join(literals.sub(" ", part) for part in parts)
+
+    code = literals.sub(expressions, code)
     names = set(re.findall(r"\bSpicetify\s*\.\s*([A-Za-z_$][\w$]*)", code))
+    imports = re.search(r"\bimport\s*\(", code)
     notes = []
     if "Platform" in names:
         notes.append("Some Platform APIs including session access are unavailable.")
-    if re.search(r"\bimport\s*\(", code):
+    if imports:
         notes.append("Loads external code at runtime. Checksums cover the downloaded loader only.")
     if names - SUPPORTED:
         notes.append("Requires additional APIs: " + ", ".join(sorted(names - SUPPORTED)))
@@ -188,7 +201,7 @@ def scan(code):
         notes.append("Uses DOM selectors. Native Spotifast controls may be unavailable.")
     if re.search(r"\b(fetch|XMLHttpRequest|WebSocket)\b", code):
         notes.append("Requests network access. The lightweight engine runs offline.")
-    return notes
+    return notes, bool(imports or names & {"React", "ReactDOM", "CosmosAsync"})
 
 
 def installed_id(name):
@@ -223,6 +236,7 @@ class Package:
 
 def collect(entry, source, revision, read):
     notes = []
+    web = False
     if "aquatune" in entry:
         spec = entry["aquatune"]
         version = spec.get("api") if isinstance(spec, dict) else None
@@ -245,7 +259,7 @@ def collect(entry, source, revision, read):
             raise Error(f"Unexpected file content in {path}")
         blobs[field] = data
         if field == "main":
-            notes.extend(scan(text))
+            notes, web = scan(text)
     meta = {
         "name": entry["name"],
         "kind": entry["kind"],
@@ -259,10 +273,7 @@ def collect(entry, source, revision, read):
     if entry["kind"] == "extension" and entry["main"].lower().endswith(".mjs"):
         meta["module"] = True
         notes.append("ES module. Requires a browser environment.")
-    if "main" in blobs and (
-        meta.get("module")
-        or re.search(rb"\bimport\s*\(|\bSpicetify\.(?:React|ReactDOM|CosmosAsync)\b", blobs["main"])
-    ):
+    if meta.get("module") or web:
         meta["web"] = True
     if source.lower() == "spikerko/spicy-lyrics":
         notes.append(

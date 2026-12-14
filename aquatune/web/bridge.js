@@ -114,9 +114,15 @@ window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, 
     showNotification("Playback changed. Choose an action again.", true);
     return false;
   }
-  function invoke(action) {
-    if (dispatch) return dispatch(action);
-    if (refresh()) action();
+  function invoke(item, action, explicit) {
+    const handler = item.element.onclick;
+    const run = () => {
+      if (item.disabled || item.element.onclick !== handler) return;
+      if (explicit ? !registeredContext(item) : item.element.isConnected === false) return;
+      try { action(); } catch (error) { report(error); }
+    };
+    if (dispatch) return dispatch(run);
+    if (refresh()) run();
   }
   class Item {
     constructor(name, active, click, icon) {
@@ -133,7 +139,7 @@ window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, 
       this.element.onclick = e => this.invoke(this, e);
     }
     invoke(...args) {
-      invoke(() => this.onClick?.(...args));
+      invoke(this, () => this.onClick?.(...args));
     }
     set name(value) { this.element.textContent = value; this.element.title = value; }
     get name() { return this.element.textContent; }
@@ -319,8 +325,11 @@ window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, 
     const keys = [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift",
       event.metaKey && "meta", event.key === " " ? "space" : event.key.replace(/^Arrow/, "")].filter(Boolean);
     const combo = normalize(keys.join("+"));
-    if (!bindings.has(combo)) return;
-    if (!refresh() || bindings.get(combo)?.(event, combo) === false) event.preventDefault();
+    const handler = bindings.get(combo);
+    if (!handler) return;
+    try {
+      if (!refresh() || bindings.get(combo) !== handler || handler(event, combo) === false) event.preventDefault();
+    } catch (error) { report(error); }
   }
   document.addEventListener("keydown", onKey);
 
@@ -368,11 +377,10 @@ window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, 
     }
     invoke() {
       const explicit = selection?.uris;
-      invoke(() => {
+      invoke(this, () => {
         const uris = contextUris(explicit);
-        if (uris.length && (explicit || this.element.isConnected !== false))
-          this.onClick?.(uris, undefined, undefined);
-      });
+        if (uris.length) this.onClick?.(uris, undefined, undefined);
+      }, explicit);
     }
     register() { context.add(this); renderContext(); return this; }
     deregister() { context.delete(this); this.element.remove(); }
@@ -387,6 +395,12 @@ window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, 
     removeItem(item) { super.removeItem(item); renderContext(); }
     register() { context.add(this); renderContext(); return this; }
     deregister() { context.delete(this); this.element.remove(); }
+  }
+  function registeredContext(item, entries = context) {
+    for (const entry of entries) {
+      if (entry === item || (entry instanceof ContextGroup && registeredContext(item, entry.items))) return true;
+    }
+    return false;
   }
   function renderContext() {
     const uris = contextUris(selection?.uris);

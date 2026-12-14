@@ -186,6 +186,7 @@
     }
   }
   const active = el => ["aria-pressed", "aria-checked"].some(k => el?.getAttribute(k) === "true");
+  const available = el => el && !el.matches(":disabled, [aria-disabled=true]");
   function repeatMode() {
     const button = repeat();
     if (!button) return;
@@ -201,7 +202,7 @@
     let current = repeatMode();
     for (let count = 0; count < 2 && current && current !== mode; count++) {
       const button = repeat();
-      if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") break;
+      if (!available(button)) break;
       button.click();
       if (repeatMode() === current) await new Promise(resolve => setTimeout(resolve, 400));
       const next = repeatMode();
@@ -211,7 +212,8 @@
     if (current !== mode) window.Spicetify.showNotification("Repeat mode unavailable: " + mode, true);
   }
   function read() {
-    const track = control("context-item-link") || find('[data-testid="now-playing-widget"] a[href*="/track/"]');
+    const track = control("context-item-link") ||
+      find('[data-testid="now-playing-widget"] a:is([href*="/track/"], [href*="/episode/"])');
     const id = track?.pathname?.match(/\/(track|episode)\/(\w+)/);
     const media = navigator.mediaSession;
     const metadata = media?.metadata;
@@ -231,18 +233,18 @@
       repeat: repeatMode()
     };
   }
-  function slide(input, fraction) {
-    if (!input || !Number.isFinite(fraction)) return;
+  function slide(input, fraction, action) {
+    if (!available(input) || !Number.isFinite(fraction)) throw Error("Control unavailable: " + action);
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     set.call(input, (Number(input.max) || 1) * Math.min(1, Math.max(0, fraction)));
     for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, {bubbles: true}));
   }
   function send(action, value) {
     const state = read();
-    if (action === "seek-to") return slide(seek(), value * 1000 / state.duration);
-    if (action === "volume") return slide(volume(), value / 100);
-    if (action === "volume-up") return slide(volume(), state.volume + 0.05);
-    if (action === "volume-down") return slide(volume(), state.volume - 0.05);
+    if (action === "seek-to") return slide(seek(), state.duration > 0 ? value * 1000 / state.duration : NaN, action);
+    if (action === "volume") return slide(volume(), value / 100, action);
+    if (action === "volume-up") return slide(volume(), state.volume + 0.05, action);
+    if (action === "volume-down") return slide(volume(), state.volume - 0.05, action);
     if (action === "play-uri") {
       if (/^spotify:(track|episode|playlist|album|artist|show):[a-zA-Z0-9]+$/.test(value)) location.href = value;
       return;
@@ -253,8 +255,8 @@
     const target = {play: play(), pause: play(), "play-pause": play(),
       next: control("control-button-skip-forward"), previous: control("control-button-skip-back"),
       mute: control("volume-bar-toggle-mute-button"), like: heart(), shuffle: shuffle(), repeat: repeat()}[action];
-    if (target) target.click();
-    else window.Spicetify.showNotification("Control unavailable: " + action, true);
+    if (!available(target)) throw Error("Control unavailable: " + action);
+    target.click();
   }
   const menu = document.createElement("details");
   menu.id = "aquatune-panel";
