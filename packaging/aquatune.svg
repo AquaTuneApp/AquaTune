@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>AquaTune</title>
+  <defs>
+    <linearGradient id="ocean" gradientUnits="userSpaceOnUse" x1="76" y1="21" x2="193" y2="218">
+      <stop stop-color="#24f1ff"/><stop offset=".46" stop-color="#00b5fa"/><stop offset="1" stop-color="#1561fd"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#ocean)">
+    <path d="M82 36 A105 105 0 1 1 32 187
+      C22 168 35 163 44 169
+      C53 176 61 169 58 162
+      C56 157 52 158 44 156
+      C32 153 32 138 40 133
+      C50 127 46 121 36 120
+      C25 119 21 107 28 99
+      C36 91 51 98 55 89
+      C58 84 55 79 49 75
+      C40 69 41 56 50 52
+      C62 46 70 57 79 53
+      C89 48 73 41 82 36Z"/>
+    <circle cx="47" cy="33" r="10.5"/><circle cx="68" cy="19" r="5.6"/>
+    <circle cx="26" cy="62" r="8"/><circle cx="41" cy="85" r="5.5"/>
+    <circle cx="15" cy="83" r="4.7"/><circle cx="21" cy="136" r="10.6"/>
+    <circle cx="15" cy="158" r="4.6"/><circle cx="26" cy="204" r="5.5"/>
+  </g>
+  <g fill="none" stroke="#081d51" stroke-linecap="round">
+    <path stroke-width="20" d="M76 101 C109 90 165 92 205 117"/>
+    <path stroke-width="16.5" d="M80 135 C112 125 157 130 191 151"/>
+    <path stroke-width="13.5" d="M84 166 C115 157 152 163 179 179"/>
+  </g>
+</svg>

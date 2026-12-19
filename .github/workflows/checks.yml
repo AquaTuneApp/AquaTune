@@ -1,0 +1,36 @@
+name: AquaTune checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install test tools
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: quickjs-ng==0.18.0.2 ruff==0.17.7 playwright==1.66.0
+          .venv/bin/playwright install --with-deps chromium --only-shell
+      - name: Check source and installer syntax
+        run: |
+          .venv/bin/ruff check aquatune tests packaging build.py vendor.py
+          .venv/bin/ruff format --check aquatune tests packaging build.py vendor.py
+          sh -n install.sh
+          sh -n integrations/spotifast/build.sh
+          pwsh -NoProfile -Command '$ErrorActionPreference="Stop"; [void][scriptblock]::Create((Get-Content -Raw ./install.ps1))'
+      - name: Build and exercise the preview
+        run: |
+          .venv/bin/python build.py
+          .venv/bin/python -m unittest discover -s tests -v
+          .venv/bin/python tests/browser.py dist/aquatune-0.1.0.pyz
+          .venv/bin/python tests/website.py
