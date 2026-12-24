@@ -98,5 +98,25 @@
     "aquatune": {
       "api": 1
     }
+  },
+  {
+    "name": "Aqua Lyrics",
+    "description": "Full-page synced lyrics with word highlighting over the album colors.",
+    "main": "plugins/aqua-lyrics.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Quiet Ads",
+    "description": "Silence advertisements and hide ad panels.",
+    "main": "plugins/quiet-ads.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
   }
 ]

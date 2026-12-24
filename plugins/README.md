@@ -1,6 +1,6 @@
 # AquaTune plugins
 
-Ten original plugins for the AquaTune API v1. Each one runs in Spotify Desktop and in Spotifast with the AquaTune adapter.
+Twelve original plugins for the AquaTune API v1. They run in Spotify Desktop and, except for Aqua Lyrics, in Spotifast with the AquaTune adapter.
 
 | Plugin | What it does |
 | --- | --- |
@@ -14,8 +14,14 @@ Ten original plugins for the AquaTune API v1. Each one runs in Spotify Desktop a
 | **Listening Stats** | Shows listening time, top tracks and top artists. Data stays on your computer. |
 | **Resume Long Tracks** | Continues tracks of 15 minutes or more where you stopped. |
 | **Fresh Only** | Skips tracks heard in the last 24 hours. Off until you turn it on. |
+| **Aqua Lyrics** | Shows synced lyrics on a full page and highlights words when their timing is known. Spotify Desktop only. |
+| **Quiet Ads** | Turns the volume down during advertisements, restores it afterwards and hides ad panels. |
 
 Player Modes needs AquaTune 0.2.0 or newer.
+
+Aqua Lyrics sends the title, artist and length of the current track to [LRCLIB](https://lrclib.net) while its page is open. Click a line to jump to it.
+
+Quiet Ads does not skip or remove advertisements. They play silently for their normal length.
 
 ```sh
 aquatune install AquaTuneApp/AquaTune --name "Sleep Timer" --enable
