@@ -20,6 +20,8 @@ NAMES = [
     "Listening Stats",
     "Resume Long Tracks",
     "Fresh Only",
+    "Aqua Lyrics",
+    "Quiet Ads",
 ]
 SONG = {
     "title": "Song",
@@ -93,6 +95,25 @@ class Plugins(unittest.TestCase):
                     self.load(name, {})
                     commands = self.press(label, {})
                     self.assertFalse([c for c in commands if c["action"] != "volume"])
+
+    def test_quiet_ads(self):
+        ad = {**SONG, "title": "Buy now", "uri": "spotify:ad:one"}
+        silent = {**ad, "volume": 0}
+        self.load("Quiet Ads")
+        self.assertEqual(self.step(ad), [{"action": "volume", "value": 0}])
+        self.assertEqual(self.step(silent), [])
+        self.assertEqual(self.step({**OTHER, "volume": 0}), [{"action": "volume", "value": 50}])
+        self.assertEqual(self.step(OTHER), [])
+        # A level picked during the ad stays.
+        self.step(ad)
+        self.step(silent)
+        self.assertEqual(self.step({**OTHER, "volume": 0.3}), [])
+        # Closing the player during an ad keeps the previous level.
+        self.step(ad)
+        self.load("Quiet Ads", silent)
+        self.assertEqual(self.step({**OTHER, "volume": 0}), [{"action": "volume", "value": 50}])
+        self.press("Quiet ads · on")
+        self.assertEqual(self.step(ad), [])
 
     def test_loop_section(self):
         self.load("Loop Section")

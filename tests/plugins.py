@@ -24,6 +24,8 @@ NAMES = [
     "Listening Stats",
     "Resume Long Tracks",
     "Fresh Only",
+    "Aqua Lyrics",
+    "Quiet Ads",
 ]
 PAGE = b"""<!doctype html><body><div id="main"><button aria-label="Home">Home</button>
 <div><main style="height:480px"><div>Library</div></main></div>
@@ -147,4 +149,4 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
             page.screenshot(path=f"{os.environ['SCREENSHOTS']}/menu-{size[0]}.png")
     assert not errors, errors
     browser.close()
-    print("PASS all ten plugins together in Chromium")
+    print("PASS all bundled plugins together in Chromium")

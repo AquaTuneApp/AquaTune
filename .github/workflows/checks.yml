@@ -34,4 +34,5 @@ jobs:
           .venv/bin/python -m unittest discover -s tests -v
           .venv/bin/python tests/browser.py dist/aquatune-0.2.0.pyz
           .venv/bin/python tests/plugins.py dist/aquatune-0.2.0.pyz
+          .venv/bin/python tests/lyrics.py dist/aquatune-0.2.0.pyz
           .venv/bin/python tests/website.py
