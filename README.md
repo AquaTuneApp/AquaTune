@@ -15,7 +15,7 @@ The [compatibility report](docs/compatibility.md) describes which features have 
 
 ## Install the preview
 
-[Website](https://aquatuneapp.github.io/#install) · [Preview downloads and checksums](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.1.0-preview.1)
+[Website](https://aquatuneapp.github.io/#install) · [Preview downloads and checksums](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.2.0-preview.1)
 
 Review the [PowerShell script](install.ps1) or [shell script](install.sh) before running a command. Each downloads the matching preview and verifies its SHA-256 digest. You can also use the installers directly.
 
@@ -29,7 +29,7 @@ Run in PowerShell 5.1 or newer.
 iwr -useb https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.ps1 | iex
 ```
 
-For offline setup, double-click `AquaTune-Setup-0.1.0-x64.exe` or extract the setup ZIP and run `.\Install-AquaTune.ps1` in PowerShell. The [Windows guide](docs/windows.md) covers the installer, portable package and cross-build. Python and QuickJS are bundled.
+For offline setup, double-click `AquaTune-Setup-0.2.0-x64.exe` or extract the setup ZIP and run `.\Install-AquaTune.ps1` in PowerShell. The [Windows guide](docs/windows.md) covers the installer, portable package and cross-build. Python and QuickJS are bundled.
 
 ### Linux x86-64
 

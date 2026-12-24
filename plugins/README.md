@@ -15,7 +15,7 @@ Ten original plugins for the AquaTune API v1. Each one runs in Spotify Desktop a
 | **Resume Long Tracks** | Continues tracks of 15 minutes or more where you stopped. |
 | **Fresh Only** | Skips tracks heard in the last 24 hours. Off until you turn it on. |
 
-Player Modes needs an AquaTune build newer than 0.1.0 Preview 1.
+Player Modes needs AquaTune 0.2.0 or newer.
 
 ```sh
 aquatune install AquaTuneApp/AquaTune --name "Sleep Timer" --enable

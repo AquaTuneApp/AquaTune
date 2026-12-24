@@ -32,6 +32,10 @@ The installed Linux Spotify Desktop displayed the original wand button. The plug
 
 In WebKit under AquaTune's origin the service allowed browser access only from `https://xpui.app.spotify.com`. The [service terms](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/terms.md) describe third-party restrictions. The authors also have an [invitation-based developer API](https://developers.spicylyrics.org/). The [privacy notice](https://github.com/Spikerko/spicy-lyrics/blob/main/docs/privacy.md) describes use of a Spotify token. AquaTune does not extract one. Spicy Lyrics uses the ordinary package review flow. Support remains unverified. Spotifast's [built-in lyrics](https://spotifast.rocks/using-spotifast/#lyrics) remain a separate feature.
 
+## Bundled plugins
+
+On 24 December 2026 the project owner used the ten [bundled plugins](../plugins/README.md) with music in Spotify Desktop 1.3.4.258 on Linux and reported them working. That session exposed rounding on the volume slider, which moves in steps of 10%. The fix was confirmed in the same client. Bundled plugins in Spotifast and in the MPRIS companion have only been tested with simulated playback.
+
 ## Verification and limits
 
 AquaTune shares the catalog, installation logic, events and palettes. Each player supplies its own rendering and controls. Spotify Desktop 1.3.4.258 uses a web view. Spotifast 0.18.0 uses egui and a CLI. Browser selectors do not apply to native widgets. Private APIs, all Spotify components, arbitrary Custom Apps and universal extension support remain outside the verified set.
