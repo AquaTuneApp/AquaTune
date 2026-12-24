@@ -1,0 +1,20 @@
+# AquaTune plugins
+
+Six original plugins for the AquaTune API v1. Each one runs in Spotify Desktop and in Spotifast with the AquaTune adapter.
+
+| Plugin | What it does |
+| --- | --- |
+| **Loop Section** | Repeats the part of a track between two points. |
+| **Never Again** | Skips blocked tracks and artists. Pauses after 10 skips in a minute. |
+| **Sleep Timer** | Pauses after 15, 30 or 60 minutes or when the track ends. |
+| **Moments** | Saves up to 8 positions per track and jumps back to them. |
+| **Quick Seek** | Jumps 10 or 30 seconds and restarts the track. |
+| **Volume Steps** | Shows the exact volume, changes it by 1% or 5% and keeps a favorite level. |
+
+```sh
+aquatune install AquaTuneApp/AquaTune --name "Sleep Timer" --enable
+```
+
+From a source checkout use `aquatune install . --name "Sleep Timer" --enable`. In Spotify the buttons are in the AquaTune menu. In Spotifast open **Marketplace → Installed**.
+
+The plugins were written from short public descriptions of common player features. Source code of other extensions was not used. The license is GPL-3.0-only.

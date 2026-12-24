@@ -1,0 +1,62 @@
+[
+  {
+    "name": "Loop Section",
+    "description": "Repeat any part of a track between two points.",
+    "main": "plugins/loop-section.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Never Again",
+    "description": "Skip tracks and artists you never want to hear.",
+    "main": "plugins/never-again.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Sleep Timer",
+    "description": "Pause the music after 15, 30 or 60 minutes or when the track ends.",
+    "main": "plugins/sleep-timer.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Moments",
+    "description": "Save moments in a track and jump back to them later.",
+    "main": "plugins/moments.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Quick Seek",
+    "description": "Jump 10 or 30 seconds or restart the track.",
+    "main": "plugins/quick-seek.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Volume Steps",
+    "description": "Fine volume steps, the exact level and one favorite level.",
+    "main": "plugins/volume-steps.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  }
+]
