@@ -76,7 +76,7 @@ python3 build.py
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q aquatune
 ruff check aquatune tests build.py vendor.py packaging/windows/build.py
-python3 tests/browser.py dist/aquatune-0.1.0.pyz
+python3 tests/browser.py dist/aquatune-0.2.0.pyz
 ```
 
 The full suite needs QuickJS-NG, Python Playwright and Chromium. Set `CHROME_BIN` to point to a specific browser. The browser suite uses local network fixtures without an account and checks the embedded React modules in the built archive. See [Windows packaging](windows.md) for the cross-build.

@@ -1,6 +1,6 @@
-# Sources for the 0.1.0 preview
+# Sources for the 0.2.0 preview
 
-The [preview release](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.1.0-preview.1) includes the AquaTune source ZIP and a separate dependency archive. AquaTune's original CLI, scripts, SDK and integration code are under [GPL-3.0-only](../LICENSE). Third-party projects retain their licenses.
+The [preview release](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.2.0-preview.1) includes the AquaTune source ZIP and a separate dependency archive. AquaTune's original CLI, scripts, SDK and integration code are under [GPL-3.0-only](../LICENSE). Third-party projects retain their licenses.
 
 ## Building the adapters
 

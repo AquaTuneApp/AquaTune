@@ -27,15 +27,15 @@ NAMES = [
 ]
 PAGE = b"""<!doctype html><body><div id="main"><button aria-label="Home">Home</button>
 <div><main style="height:480px"><div>Library</div></main></div>
-<footer data-testid="now-playing-bar"><div data-testid="now-playing-widget">
+<footer data-testid="now-playing-bar" style="position:fixed;bottom:0;left:0;right:0;height:72px"><div data-testid="now-playing-widget">
 <a data-testid="context-item-link" href="/track/t0">Song 0</a>
 <span data-testid="context-item-info-artist">Band</span></div>
 <button data-testid="control-button-playpause" data-paused="false">P</button>
 <button data-testid="control-button-shuffle" aria-checked="false">S</button>
 <button data-testid="control-button-skip-forward">N</button>
 <span data-testid="playback-position">0:35</span><span data-testid="playback-duration">3:00</span>
-<div data-testid="playback-progressbar"><input type="range" max="180" value="35"></div>
-<div data-testid="volume-bar"><input type="range" max="1" step="0.01" value="0.5"></div>
+<div data-testid="playback-progressbar"><input type="range" max="180" step="5" value="35"></div>
+<div data-testid="volume-bar"><input type="range" max="1" step="0.1" value="0.5"></div>
 </footer></div><script>
 const get = id => document.querySelector('[data-testid="' + id + '"]');
 let song = 0;
@@ -94,15 +94,25 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         page.wait_for_function("([id, text]) => get(id).textContent === text", arg=[name, text])
 
     page.wait_for_function("AquaTune.supports('player.like')")
+    page.evaluate("get('playback-position').textContent = '0:37'")
+    page.wait_for_function("AquaTune.supports('player')")
+    page.wait_for_timeout(1200)
     press("+30 s")
-    expect("playback-position", "1:05")
+    expect("playback-position", "1:07")
+    page.evaluate("get('playback-position').textContent = '1:05'")
+    page.wait_for_timeout(1200)
     press("Save this moment")
     press("Restart track")
     expect("playback-position", "0:00")
     press("Go to 1:05")
     expect("playback-position", "1:05")
-    press("Volume +5%")
-    page.wait_for_function("get('volume-bar').firstChild.value === '0.55'")
+    # Spotify's own slider moves in steps of 10%. Every smaller change has to survive that.
+    for label, volume in (("−5%", 45), ("−1%", 44), ("+1%", 45), ("+5%", 50)):
+        press("Volume " + label)
+        page.wait_for_function(
+            "value => Math.round(get('volume-bar').firstChild.value * 100) === value", arg=volume
+        )
+        press(f"Remember {volume}%")
     press("Loop · set A")
     press("+10 s")
     expect("playback-position", "1:15")
@@ -120,6 +130,21 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     page.evaluate("get('control-button-skip-forward').click()")
     page.wait_for_function("get('control-button-playpause').dataset.paused === 'true'")
     assert page.evaluate("song") == 4
+    menu = page.locator("#aquatune-menu")
+    page.locator("#aquatune-panel summary").click()
+    for size in ((1920, 1080), (1280, 720), (800, 600), (420, 480)):
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        page.wait_for_timeout(300)
+        box = menu.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= size[0], (size, box)
+        assert box["y"] >= 0 and box["y"] + box["height"] <= size[1] - 72, (size, box)
+        for button in (menu.locator("button").first, menu.locator("button:visible").last):
+            button.scroll_into_view_if_needed()
+            button.click(trial=True)
+        assert menu.locator("section:visible h4").count() == len(NAMES)
+        if os.getenv("SCREENSHOTS"):
+            menu.evaluate("node => node.scrollTop = 0")
+            page.screenshot(path=f"{os.environ['SCREENSHOTS']}/menu-{size[0]}.png")
     assert not errors, errors
     browser.close()
     print("PASS all ten plugins together in Chromium")

@@ -3,8 +3,8 @@
 # Keep this block intact so an interrupted pipe cannot start a partial install.
 (
     set -eu
-    url='https://github.com/AquaTuneApp/AquaTune/releases/download/v0.1.0-preview.1/install-aquatune.sh'
-    sha256='426092f6674ce26f95916c10609ca38c833a18ed5985809e237f7ec597f98aad'
+    url='https://github.com/AquaTuneApp/AquaTune/releases/download/v0.2.0-preview.1/install-aquatune.sh'
+    sha256='28a2d045dc698d2715047f250b55d9f530a960e9911445e33b0a4a4e5744b02b'
     if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
         echo 'This AquaTune preview requires Linux x86-64.' >&2
         exit 1

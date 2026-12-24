@@ -32,6 +32,6 @@ jobs:
         run: |
           .venv/bin/python build.py
           .venv/bin/python -m unittest discover -s tests -v
-          .venv/bin/python tests/browser.py dist/aquatune-0.1.0.pyz
-          .venv/bin/python tests/plugins.py dist/aquatune-0.1.0.pyz
+          .venv/bin/python tests/browser.py dist/aquatune-0.2.0.pyz
+          .venv/bin/python tests/plugins.py dist/aquatune-0.2.0.pyz
           .venv/bin/python tests/website.py
