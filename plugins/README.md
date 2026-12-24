@@ -19,7 +19,7 @@ Twelve original plugins for the AquaTune API v1. They run in Spotify Desktop and
 
 Player Modes needs AquaTune 0.2.0 or newer.
 
-Aqua Lyrics sends the title, artist and length of the current track to [LRCLIB](https://lrclib.net) while its page is open. Click a line to jump to it.
+Aqua Lyrics sends the title, artist and length of the current track to [LRCLIB](https://lrclib.net) while its page is open. Open it with the button beside Spotify's own lyrics button. Click a line to jump to it.
 
 Quiet Ads does not skip or remove advertisements. They play silently for their normal length.
 

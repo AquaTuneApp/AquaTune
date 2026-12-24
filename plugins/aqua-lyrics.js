@@ -257,6 +257,25 @@ button.aqua-lyrics-line { cursor:pointer; }
         request?.abort();
       };
     }
-    ui.page({label:"Lyrics", render});
+    // Spotify's own lyrics button is in the playback bar, so put this one right beside it.
+    const icon = '<svg viewBox="0 0 16 16"><path d="M1 2.5h9V4H1zM1 6.5h6V8H1zM1 10.5h5V12H1z"/>' +
+      '<path d="M12 5.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/></svg>';
+    let opened = false, bar;
+    const page = ui.page({
+      label: "Lyrics",
+      render(root) {
+        const close = render(root);
+        opened = true;
+        if (bar) bar.active = true;
+        return () => {
+          opened = false;
+          if (bar) bar.active = false;
+          close();
+        };
+      }
+    });
+    const Playbar = window.Spicetify?.Playbar;
+    if (Playbar?.Button) bar = new Playbar.Button("Aqua Lyrics", icon, () => opened ? page.close() : page.open());
+    return () => bar?.deregister();
   }
 });

@@ -23,6 +23,7 @@ PAGE = b"""<!doctype html><body><div id="main"><button aria-label="Home">Home</b
 <button data-testid="control-button-playpause" data-paused="false">P</button>
 <button data-testid="control-button-shuffle" aria-checked="false">S</button>
 <button data-testid="control-button-skip-forward">N</button>
+<div><button data-testid="lyrics-button">L</button><button data-testid="queue-button">Q</button></div>
 <span data-testid="playback-position">0:35</span><span data-testid="playback-duration">3:00</span>
 <div data-testid="playback-progressbar"><input type="range" max="180" step="5" value="35"></div>
 <div data-testid="volume-bar"><input type="range" max="1" step="0.1" value="0.5"></div>
@@ -183,8 +184,12 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
 
     # Aqua Lyrics
     assert not requests, "Lyrics are requested only while the page is open"
-    press("Lyrics")
+    bar = page.locator('button[aria-label="Aqua Lyrics"]')
+    bar.wait_for()
+    wait("get('lyrics-button').previousElementSibling?.ariaLabel === 'Aqua Lyrics'")
+    bar.click()
     active("It's a test")
+    assert bar.get_attribute("aria-pressed") == "true"
     assert requests == [("/api/get", {"track_name": "Song 0", "artist_name": "Band", "duration": "180"})]
     page.evaluate("get('playback-position').textContent = '0:36'")
     wait("document.querySelector('.active .word').style.getPropertyValue('--p') === '106.0'")
@@ -212,6 +217,15 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     page.get_by_text("♪ Instrumental").wait_for()
     next_song()
     page.get_by_text("No lyrics found for this track").wait_for()
+    page.get_by_role("button", name="← Back").click()
+    wait("!document.querySelector('.aqua-lyrics')")
+    assert bar.get_attribute("aria-pressed") != "true"
+    bar.click()
+    page.locator(".aqua-lyrics").wait_for()
+    bar.click()
+    wait("!document.querySelector('.aqua-lyrics')")
+    press("Lyrics")
+    page.locator(".aqua-lyrics").wait_for()
     page.get_by_role("button", name="← Back").click()
     wait("!document.querySelector('.aqua-lyrics')")
     count = len(requests)
