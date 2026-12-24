@@ -11,13 +11,16 @@ from .core import Error, resource, storage_id
 from .player import Player, command
 
 
-def entry(store, key):
+def entry(store, key, expected=None):
     profile = store.read()
     item = profile["items"].get(key)
-    if not runtime.extension_identity(item):
+    identity = runtime.extension_identity(item)
+    if not identity:
         raise Error("Enable the extension before opening it.")
+    if expected is not None and identity[0] != expected:
+        raise Error("Package changed. Review it again.")
     script = store.get(item["files"]["main"]).decode("utf-8-sig")
-    return {**item, "content": {"main": script}}, themes.palette(store, profile)[0]
+    return {**item, "content": {"main": script}}, themes.palette(store, profile)
 
 
 def bindings():
@@ -34,7 +37,7 @@ def bindings():
 
 
 def run(store, args):
-    item, palette = entry(store, args.id)
+    item, palette = entry(store, args.id, getattr(args, "identity", None))
     approval = runtime.extension_identity(item)
     glib, gtk, webkit = bindings()
     gtk.init()

@@ -48,7 +48,6 @@ def palette(store, p):
     key = p["theme"]
     native = key in BUILTINS
     base = dict(zip(KEYS, ("#" + x for x in BUILTINS[key if native else "lagoon"].split())))
-    css = ""
     if not native:
         item = p["items"].get(key, {})
         if item.get("kind") != "theme":
@@ -58,11 +57,9 @@ def palette(store, p):
         if name not in choices:
             raise Error(f"Choose a scheme from {', '.join(choices)}")
         base.update(choices[name])
-        if "usercss" in item["files"]:
-            css = store.get(item["files"]["usercss"]).decode("utf-8-sig")
     elif p["scheme"] is not None:
         raise Error("Built-in themes have one scheme")
-    return base, css
+    return base
 
 
 def select(store, key, scheme=None, *, identity=None, apply_theme=None):
@@ -103,9 +100,9 @@ def spotifast(colors):
     return {"base": "light" if light(colors["main"]) else "dark", "colors": result}
 
 
-def spotify(colors, extra):
+def spotify(colors):
     variables = []
     for name, code in colors.items():
         rgb = ",".join(map(str, bytes.fromhex(code[1:])))
         variables.extend((f"--spice-{name}:{code};", f"--spice-rgb-{name}:{rgb};"))
-    return ":root{" + "".join(variables) + "}\n" + resource("theme.css") + "\n" + extra
+    return ":root{" + "".join(variables) + "}\n" + resource("theme.css") + "\n"

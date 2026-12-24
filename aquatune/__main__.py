@@ -36,6 +36,7 @@ def parser():
     desktop.add_argument("url", nargs="?", choices=["aquatune://marketplace", "aquatune://marketplace/"])
     web = commands.add_parser("web", help="open an enabled web extension with Spotifast")
     web.add_argument("id")
+    web.add_argument("--identity", help=argparse.SUPPRESS)
     web.add_argument("--owner", type=int, help=argparse.SUPPRESS)
     commands.add_parser("engine", help="run native Spotifast extensions")
     commands.add_parser("ui", help="native client JSON request on stdin")

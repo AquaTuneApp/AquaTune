@@ -148,14 +148,71 @@ exit "$RESULT"
                 cli.unlink()
                 cli.write_bytes(previous)
 
+    def test_preserves_edits_made_while_staging(self):
+        self.assertEqual(self.offline("first").returncode, 0)
+        app = self.root / ".local/share/aquatune/desktop"
+        receipt = (app / ".aquatune-files.json").read_bytes()
+        # The staged player runs its version check after the original files were validated.
+        result = self.offline('next\nprintf edited > "$HOME/.local/share/aquatune/desktop/spotifast"')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((app / "spotifast").read_bytes(), b"edited")
+        self.assertEqual((app / ".aquatune-files.json").read_bytes(), receipt)
+
+    def test_player_update_after_backup_is_preserved(self):
+        self.assertEqual(self.offline("original").returncode, 0)
+        app = self.root / ".local/share/aquatune/desktop"
+        receipt = app / ".aquatune-files.json"
+        previous = receipt.read_bytes()
+        shim = self.root / "python3"
+        shim.write_text(f"""#!{sys.executable}
+import sys
+from pathlib import Path
+sys.argv = sys.argv[2:]
+replace = Path.replace
+def update(src, dst):
+    replace(src, dst)
+    if src.name == "spotifast" and dst.name == "spotifast.old":
+        src.write_bytes(b"newer player")
+Path.replace = update
+exec(sys.stdin.read())
+""")
+        shim.chmod(0o755)
+        self.assertNotEqual(self.offline("update").returncode, 0)
+        self.assertEqual((app / "spotifast").read_bytes(), b"newer player")
+        self.assertEqual(receipt.read_bytes(), previous)
+
+    def test_late_failure_preserves_an_intervening_edit(self):
+        self.assertEqual(self.offline("original").returncode, 0)
+        app = self.root / ".local/share/aquatune/desktop"
+        receipt = app / ".aquatune-files.json"
+        previous = receipt.read_bytes()
+        shim = self.root / "python3"
+        shim.write_text(f"""#!{sys.executable}
+import sys
+from pathlib import Path
+sys.argv = sys.argv[2:]
+replace = Path.replace
+def fail(src, dst):
+    if dst.name == ".aquatune-files.json" and not src.name.endswith(".old"):
+        (dst.parent / "spotifast").write_bytes(b"external")
+        raise PermissionError(dst)
+    return replace(src, dst)
+Path.replace = fail
+exec(sys.stdin.read())
+""")
+        shim.chmod(0o755)
+        self.assertNotEqual(self.offline("update").returncode, 0)
+        self.assertEqual((app / "spotifast").read_bytes(), b"external")
+        self.assertEqual(receipt.read_bytes(), previous)
+
     def test_failed_deployment_restores_files_and_receipt(self):
         shim = self.root / "python3"
         fault = self.root / "fault"
         shim.write_text(f"""#!{sys.executable}
-import os, sys
+import sys
 from pathlib import Path
 sys.argv = sys.argv[2:]
-replace = os.replace
+replace = Path.replace
 def fail(src, dst):
     fault = Path.home() / "fault"
     path = fault.read_text()
@@ -166,7 +223,7 @@ def fail(src, dst):
     if str(src) == path:
         fault.write_text("")
         raise KeyboardInterrupt
-os.replace = fail
+Path.replace = fail
 exec(sys.stdin.read())
 """)
         shim.chmod(0o755)

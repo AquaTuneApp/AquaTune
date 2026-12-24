@@ -103,6 +103,32 @@ class Compatibility(unittest.TestCase):
                 rows = native.installed(self.store, runtime={})["rows"]
                 self.assertEqual("web" in [a["op"] for a in rows[0]["actions"]], platform == "linux")
 
+    @patch.object(sys, "platform", "linux")
+    def test_web_launch_rechecks_the_selected_package_in_the_child(self):
+        pkg = market.collect(market.direct("clock.mjs"), "demo/clock", None, lambda _: b"export {}")
+        key = pkg.save(self.store)
+        self.store.change(key, "enable")
+        action = next(
+            a for a in native.installed(self.store, runtime={})["rows"][0]["actions"] if a["op"] == "web"
+        )
+        args = SimpleNamespace(spotifast_bin="spotifast", spotifast_config=self.root)
+        with (
+            patch.object(webhost, "bindings"),
+            patch.object(native.subprocess, "Popen") as launch,
+            patch.object(engine, "runtime_query", return_value={}),
+        ):
+            native.page(self.store, args, action)
+        command = launch.call_args.args[0]
+        from aquatune.__main__ import parser
+
+        child = parser().parse_args(command[2:])
+        self.assertEqual(child.identity, action["identity"])
+        with self.store.edit() as profile:
+            profile["items"][key]["files"]["main"] = self.store.put(b"export default 1")
+        with patch.object(webhost, "bindings") as load, self.assertRaisesRegex(Error, "Package changed"):
+            webhost.run(self.store, child)
+        load.assert_not_called()
+
     def test_web_host_reports_command_failures_and_stops_on_revocation(self):
         try:
             import quickjs
@@ -194,6 +220,19 @@ class Compatibility(unittest.TestCase):
         self.assertNotIn("native-lyrics", [b["op"] for b in rows[0]["actions"]])
         self.assertEqual(webhost.entry(self.store, "spicy-lyrics")[0]["content"]["main"], "export {}")
 
+    def test_native_palette_does_not_need_browser_css(self):
+        pkg = market.collect(
+            {"name": "Aqua", "kind": "theme", "schemes": "color.ini", "usercss": "user.css"},
+            "demo/palette",
+            "d" * 40,
+            lambda file: b"[Ocean]\nmain=024" if file == "color.ini" else b"body{}",
+        )
+        key = pkg.save(self.store)
+        css = self.store.read()["items"][key]["files"]["usercss"]
+        (self.root / "files" / css).unlink()
+        themes.select(self.store, key)
+        self.assertEqual(themes.palette(self.store, self.store.read())["main"], "#002244")
+
     def test_normalized_palette(self):
         data = b"[A]\nmain = 12, 34, 56\ntext = #eef\nbutton = 1D1D1D;\n"
         self.assertEqual(
@@ -203,7 +242,7 @@ class Compatibility(unittest.TestCase):
         (self.root / "color.ini").write_bytes(data)
         key = market.install_source(str(self.root)).save(self.store)
         themes.select(self.store, key)
-        colors, _ = themes.palette(self.store, self.store.read())
+        colors = themes.palette(self.store, self.store.read())
         self.assertEqual(
             (colors["main"], colors["button"], colors["text"]), ("#aabbcc", "#112233", "#ffffff")
         )

@@ -7,9 +7,11 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from importlib.resources import files
 from pathlib import Path
+from typing import NamedTuple
 
 
 class Error(Exception):
@@ -28,7 +30,8 @@ def resource(name):
     return files("aquatune").joinpath("web").joinpath(name).read_text(encoding="utf-8")
 
 
-def write(path, data, mode=0o600):
+@contextmanager
+def staged_file(path, data, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         raise Error(f"Refusing to replace symlink {path}")
@@ -39,33 +42,111 @@ def write(path, data, mode=0o600):
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        yield Path(tmp)
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def write(path, data, mode=0o600):
+    with staged_file(path, data, mode) as tmp:
+        os.replace(tmp, path)
 
 
 def put_or_delete(path, data, mode=0o600):
     if data is None:
         path.unlink(missing_ok=True)
+    elif isinstance(data, Path):
+        os.replace(data, path)
     else:
         write(path, data, mode)
 
 
+class CheckedChange(NamedTuple):
+    data: bytes | None
+    expected: str | None
+    guard: Callable[[], None] | None = None
+
+
+def file_version(path):
+    try:
+        s = path.lstat()
+    except FileNotFoundError:
+        return None
+    return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+
+def fingerprint(path):
+    if path.is_symlink():
+        raise Error(f"Refusing to modify symlink {path}")
+    return digest(path.read_bytes()) if path.exists() else None
+
+
+def restore_if_unchanged(path, original, mode, written):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        return
+    if fingerprint(path) != written:
+        return
+    if original is None:
+        path.unlink(missing_ok=True)
+        return
+    with staged_file(path, original, mode) as tmp:
+        if fingerprint(path) == written:
+            os.replace(tmp, path)
+
+
+def remove_empty(directory):
+    if not directory.is_symlink() and directory.is_dir() and not any(directory.iterdir()):
+        directory.rmdir()
+
+
 @contextmanager
-def replace_files(changes):
-    with ExitStack() as rollback:
+def replace_files(changes, before_commit=None):
+    with ExitStack() as rollback, ExitStack() as staged:
+        pending = []
+        expected = {}
+        guards = []
         for target, data in changes.items():
             if target.is_symlink():
                 raise Error(f"Refusing to modify symlink {target}")
             previous = target.read_bytes() if target.exists() else None
+            if isinstance(data, CheckedChange):
+                expected[target] = data.expected
+                if data.guard is not None:
+                    guards.append(data.guard)
+                data = data.data
             if previous != data:
                 for directory in reversed(target.parents):
                     if not directory.exists():
                         directory.mkdir()
-                        rollback.callback(directory.rmdir)
+                        rollback.callback(remove_empty, directory)
                 mode = target.stat().st_mode & 0o777 if target.exists() else 0o600
-                rollback.callback(put_or_delete, target, previous, mode)
-                put_or_delete(target, data, mode)
+                written = digest(data) if data is not None else None
+                if (target in expected or before_commit is not None) and data is not None:
+                    data = staged.enter_context(staged_file(target, data, mode))
+                pending.append((target, data, previous, mode, written))
+        # Recheck even unchanged destinations before updating receipts or approvals.
+        versions = {target: file_version(target) for target in expected}
+        for target, original in expected.items():
+            if fingerprint(target) != original:
+                raise Error(f"File changed during setup: {target}. Retry after checking your files.")
+        retained = versions.keys() - {row[0] for row in pending}
+
+        def check_retained():
+            for target in retained:
+                if file_version(target) != versions[target]:
+                    raise Error(f"File changed during setup: {target}. Retry after checking your files.")
+
+        for guard in guards:
+            guard()
+        if before_commit is not None:
+            before_commit()
+        check_retained()
+        for target, data, previous, mode, written in pending:
+            if target in versions and file_version(target) != versions[target]:
+                raise Error(f"File changed during setup: {target}. Retry after checking your files.")
+            rollback.callback(restore_if_unchanged, target, previous, mode, written)
+            put_or_delete(target, data, mode)
+        check_retained()
         yield
         rollback.pop_all()
 
@@ -127,11 +208,11 @@ class Store:
             lock.rmdir()
 
     @contextmanager
-    def edit(self, changes=None):
+    def edit(self, changes=None, *, before_commit=None):
         with self.lock(".lock"):
             profile = self.read()
             yield profile
-            with replace_files({**(changes or {}), self.path: encode(profile)}):
+            with replace_files({**(changes or {}), self.path: encode(profile)}, before_commit):
                 pass
 
     def put(self, data):

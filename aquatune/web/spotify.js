@@ -125,8 +125,11 @@
   setInterval(place, 1500);
   const find = s => document.querySelector(s);
   const control = name => find('[data-testid="' + name + '"]');
-  const seconds = el => (el?.textContent || "0").split(":")
-    .reduce((sum, n) => sum * 60 + (parseInt(n, 10) || 0), 0);
+  function timeMs(el) {
+    const text = el?.textContent?.trim();
+    if (!text || !/^\d+(?::[0-5]\d){0,2}$/.test(text)) return null;
+    return 1000 * text.split(":").reduce((value, part) => value * 60 + Number(part), 0);
+  }
   const play = () => control("control-button-playpause");
   const seek = () => find('[data-testid="playback-progressbar"] input, [data-testid="progress-bar"] input');
   const volume = () => find('[data-testid="volume-bar"] input, [data-testid="volume-bar-slider"] input');
@@ -211,6 +214,12 @@
     }
     if (current !== mode) window.Spicetify.showNotification("Repeat mode unavailable: " + mode, true);
   }
+  function range(input) {
+    if (!input || input.type !== "range" || !input.max.trim()) return null;
+    const min = Number(input.min || 0), max = Number(input.max), value = input.valueAsNumber;
+    if (![min, max, value].every(Number.isFinite) || min >= max || value < min || value > max) return null;
+    return {min, max, fraction:(value - min) / (max - min)};
+  }
   function read() {
     const track = control("context-item-link") ||
       find('[data-testid="now-playing-widget"] a:is([href*="/track/"], [href*="/episode/"])');
@@ -218,6 +227,16 @@
     const media = navigator.mediaSession;
     const metadata = media?.metadata;
     const button = play();
+    const duration = timeMs(control("playback-duration")) || 0;
+    let position = timeMs(control("playback-position"));
+    if (position === null || (duration && position > duration)) {
+      const input = seek();
+      const slider = range(input);
+      // An uninitialized HTML range displays its midpoint, even with no player value.
+      const raw = input?.getAttribute("value")?.trim();
+      position = duration && slider && raw && Number.isFinite(Number(raw)) &&
+        Number(raw) >= slider.min && Number(raw) <= slider.max ? Math.round(duration * slider.fraction) : null;
+    }
     return {
       title: track?.textContent || metadata?.title || "",
       artist: control("context-item-info-artist")?.textContent || metadata?.artist || "",
@@ -226,22 +245,22 @@
       art: metadata?.artwork?.[0]?.src || "",
       playing: media?.playbackState === "playing" || button?.getAttribute("data-paused") === "false"
         || /^(pause|пауза)/i.test(button?.ariaLabel || ""),
-      duration: 1000 * seconds(control("playback-duration")),
-      position: 1000 * seconds(control("playback-position")),
-      volume: Number(volume()?.value ?? 0) / (Number(volume()?.max) || 1),
+      duration, position,
+      volume: range(volume())?.fraction ?? 0,
       saved: active(heart()), shuffle: active(shuffle()),
       repeat: repeatMode()
     };
   }
   function slide(input, fraction, action) {
-    if (!available(input) || !Number.isFinite(fraction)) throw Error("Control unavailable: " + action);
+    const slider = range(input);
+    if (!available(input) || !slider || !Number.isFinite(fraction)) throw Error("Control unavailable: " + action);
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    set.call(input, (Number(input.max) || 1) * Math.min(1, Math.max(0, fraction)));
+    set.call(input, slider.min + (slider.max - slider.min) * Math.min(1, Math.max(0, fraction)));
     for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, {bubbles: true}));
   }
   function send(action, value) {
     const state = read();
-    if (action === "seek-to") return slide(seek(), state.duration > 0 ? value * 1000 / state.duration : NaN, action);
+    if (action === "seek-to") return slide(seek(), state.position !== null && state.duration > 0 ? value * 1000 / state.duration : NaN, action);
     if (action === "volume") return slide(volume(), value / 100, action);
     if (action === "volume-up") return slide(volume(), state.volume + 0.05, action);
     if (action === "volume-down") return slide(volume(), state.volume - 0.05, action);

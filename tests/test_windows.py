@@ -101,6 +101,26 @@ class WindowsIntegration(unittest.TestCase):
         receipt = app / windows.RECEIPT
         initial = receipt.read_bytes()
         write(stage / "aquatune.exe", b"update")
+        inventory = windows.inventory
+
+        def edit_after_inventory(*args):
+            result = inventory(*args)
+            existing.write_bytes(b"edited during setup")
+            return result
+
+        for operation in (
+            lambda: windows.deploy(stage, app, menu, True),
+            lambda: windows.remove(app, menu),
+        ):
+            with (
+                patch.object(windows, "inventory", side_effect=edit_after_inventory),
+                self.assertRaisesRegex(Error, "File changed"),
+            ):
+                operation()
+            self.assertEqual(existing.read_bytes(), b"edited during setup")
+            self.assertEqual(receipt.read_bytes(), initial)
+            self.assertEqual((app / "aquatune.exe").read_bytes(), b"new cli")
+            existing.write_bytes(b"new library")
         for error in (OSError, KeyboardInterrupt):
             integrate.side_effect = error
             with self.assertRaises(error):
@@ -250,13 +270,13 @@ class WindowsIntegration(unittest.TestCase):
         rewind = resource("starter.js").replace("__PLUGIN_ID__", "rewind-ten").encode()
         for name, code in (("skip.js", skip), ("rewind.js", rewind)):
             market.collect(market.direct(name), name, None, lambda _: code).save(self.store, enable=True)
-        state = {"title": "First", "position": 35000, "duration": 180000}
+        state = {"title": "First", "uri": "spotify:track:first", "position": 35000, "duration": 180000}
         commands = []
 
         def control(action, value, **kwargs):
             commands.append((action, value))
             if action == "next":
-                state.update(title="Second", position=0)
+                state.update(title="Second", uri="spotify:track:second", position=0)
 
         with (
             patch.object(engine.Player, "read", side_effect=lambda **_: state.copy()),

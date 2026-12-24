@@ -470,7 +470,7 @@ class Project(unittest.TestCase):
         self.assertEqual(set(p["items"]), {"active", "coral"})
         self.assertFalse(p["items"]["active"]["enabled"])
         themes.select(self.store, "coral", "Pink")
-        colors, _ = themes.palette(self.store, self.store.read())
+        colors = themes.palette(self.store, self.store.read())
         self.assertEqual(colors["button"], "#ff5e6e")
         self.assertEqual(themes.spotifast(colors)["base"], "light")
         with self.assertRaises(Error):
@@ -530,6 +530,122 @@ class Project(unittest.TestCase):
         with self.assertRaisesRegex(Error, "Invalid xpui"):
             self.cli("setup")
         self.assertEqual(archive.read_bytes(), b"corrupt")
+
+    def test_spotify_starts_while_writing_the_staged_archive(self):
+        target = self.apps / "xpui.spa"
+        with ZipFile(target, "w") as archive:
+            archive.writestr("index.html", "<body>player</body>")
+        original = target.read_bytes()
+        inode = target.stat().st_ino
+        sync = os.fsync
+
+        def start_after_sync(fd):
+            sync(fd)
+            if list(self.apps.glob(".aquatune-*")):
+                self.running.return_value = True
+
+        with patch.object(os, "fsync", side_effect=start_after_sync):
+            self.assertIn("Spotify is open", self.cli("setup"))
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertEqual(list(self.apps.iterdir()), [target])
+        self.assertFalse(clients.record(self.store, "spotify", target).exists())
+
+    def test_recheck_retained_files_after_guard(self):
+        retained = self.path / "retained"
+        record = self.path / "record"
+        retained.write_bytes(b"original")
+        changes = {
+            retained: core.CheckedChange(b"original", core.fingerprint(retained)),
+            record: b"done",
+        }
+        with self.assertRaisesRegex(Error, "File changed"):
+            with core.replace_files(changes, lambda: retained.write_bytes(b"intervening edit")):
+                self.fail("A stale record was accepted")
+        self.assertFalse(record.exists())
+        self.assertEqual(retained.read_bytes(), b"intervening edit")
+
+    def test_fast_selection_rechecked_on_restore_and_late_launch(self):
+        write(self.settings, b'{"volume": 1}')
+        self.running.side_effect = [False, True]
+        with self.assertRaises(clients.PlayerOpen):
+            clients.fast(self.store, self.fast, "apply")
+        self.running.side_effect = None
+        self.assertEqual(read_json(self.settings), {"volume": 1})
+        clients.fast(self.store, self.fast, "apply")
+        write(self.settings, b'{"volume": 2}')
+        with self.assertRaisesRegex(Error, "File changed"):
+            changes = {}
+            with self.store.edit(changes) as profile:
+                changes.update(clients.fast_changes(self.store, self.fast, profile, "restore"))
+                write(self.settings, b'{"custom_theme": "AquaTune.json"}')
+        self.assertTrue((self.fast / "themes/AquaTune.json").exists())
+
+    def test_rollback_rechecks_the_destination_after_sync(self):
+        target = self.path / "xpui.spa"
+        target.write_bytes(b"original")
+        sync = os.fsync
+
+        def edit_during_restore(fd):
+            sync(fd)
+            target.write_bytes(b"newer client")
+
+        with patch.object(os, "fsync") as flush, self.assertRaisesRegex(OSError, "last step"):
+            with core.replace_files({target: b"installed"}):
+                flush.side_effect = edit_during_restore
+                raise OSError("last step")
+        self.assertEqual(target.read_bytes(), b"newer client")
+
+    def test_rollback_preserves_later_edits(self):
+        old = self.path / "old"
+        added = self.path / "nested/added"
+        removed = self.path / "removed"
+        unchanged = self.path / "original"
+        for path in (old, removed, unchanged):
+            write(path, b"before")
+        changes = {old: b"written", added: b"created", removed: None, unchanged: b"value"}
+        with self.assertRaisesRegex(OSError, "last step failed"):
+            with core.replace_files(changes):
+                for target in (old, added, removed):
+                    target.write_bytes(b"external")
+                raise OSError("last step failed")
+        for target in (old, added, removed):
+            self.assertEqual(target.read_bytes(), b"external")
+        self.assertEqual(unchanged.read_bytes(), b"before")
+
+    def test_client_files_edited_during_apply_are_preserved(self):
+        target = self.apps / "xpui.spa"
+        with ZipFile(target, "w") as archive:
+            archive.writestr("index.html", "<body>player</body>")
+        pack = clients.pack
+
+        def update_spotify(*args):
+            packed = pack(*args)
+            target.write_bytes(b"updated by client")
+            return packed
+
+        with (
+            patch.object(clients, "pack", side_effect=update_spotify),
+            self.assertRaisesRegex(Error, "File changed"),
+        ):
+            self.cli("apply", "spotify")
+        self.assertEqual(target.read_bytes(), b"updated by client")
+        self.assertFalse(clients.record(self.store, "spotify", target).exists())
+
+        write(self.settings, b'{"volume": 50}')
+        palette = themes.palette
+
+        def update_settings(*args):
+            self.settings.write_bytes(b'{"volume": 33}')
+            return palette(*args)
+
+        with (
+            patch.object(themes, "palette", side_effect=update_settings),
+            self.assertRaisesRegex(Error, "File changed"),
+        ):
+            clients.fast(self.store, self.fast, "apply")
+        self.assertEqual(read_json(self.settings), {"volume": 33})
+        self.assertFalse((self.fast / "themes/AquaTune.json").exists())
 
     def test_spotify_starts_during_preparation(self):
         for target in (self.apps / "xpui.spa", self.apps / "xpui/index.html"):

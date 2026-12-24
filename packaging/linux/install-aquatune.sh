@@ -41,11 +41,31 @@ handler = applications / "aquatune.desktop"
 receipt = app / ".aquatune-files.json"
 
 def conflict(path):
-    sys.exit(f"Unmanaged or modified destination: {path}. No installation files were changed.")
+    sys.exit(f"Unmanaged or modified destination: {path}. Installation stopped.")
 
-def restore(backup, target):
-    if backup.exists():
+def fingerprint(path):
+    if path.is_symlink():
+        return ("link", path.readlink())
+    if not path.exists():
+        return None
+    if not path.is_file():
+        conflict(path)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def restore(backup, target, written):
+    if target.exists() and not target.is_file() and not target.is_symlink():
+        return
+    current = fingerprint(target)
+    if current is not None and current != written:
+        return
+    if backup is None:
+        target.unlink(missing_ok=True)
+    elif backup.exists():
         backup.replace(target)
+
+def remove_empty(directory):
+    if not directory.is_symlink() and directory.is_dir() and not any(directory.iterdir()):
+        directory.rmdir()
 
 def desktop_path(path):
     value = str(path)
@@ -56,6 +76,7 @@ def desktop_path(path):
 for directory in (prefix, prefix / "share", app.parent, app, bin_dir, applications):
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
         conflict(directory)
+expected = {path: fingerprint(path) for path in (cli, entry, handler, receipt)}
 linked = cli.is_symlink() and cli.readlink() == app / "aquatune"
 legacy_cli = (not cli.is_symlink() and cli.is_file() and
               hashlib.sha256(cli.read_bytes()).hexdigest() ==
@@ -98,8 +119,8 @@ with ZipFile(source) as archive:
         if target.is_symlink() or any(p.is_symlink() or (p.exists() and not p.is_dir())
                                       for p in target.parents if p.is_relative_to(app)):
             conflict(target)
-        if target.exists() and (not target.is_file() or
-                                owned.get(name) != hashlib.sha256(target.read_bytes()).hexdigest()):
+        expected[target] = fingerprint(target)
+        if expected[target] is not None and owned.get(name) != expected[target]:
             conflict(target)
 app.parent.mkdir(parents=True, exist_ok=True)
 bin_dir.mkdir(parents=True, exist_ok=True)
@@ -129,23 +150,40 @@ with ExitStack() as temporary:
             new.write_bytes(data)
             changes.append((new, path))
     changes.append((stage / receipt.name, receipt))
+    for path, original in expected.items():
+        if fingerprint(path) != original:
+            conflict(path)
     with ExitStack() as rollback:
         for new, target in changes:
             for parent in reversed(target.parents):
                 if parent.is_relative_to(app) and not parent.exists():
                     parent.mkdir()
-                    rollback.callback(parent.rmdir)
-            if target.exists():
+                    rollback.callback(remove_empty, parent)
+            written = fingerprint(new)
+            if fingerprint(target) != expected[target]:
+                conflict(target)
+            if expected[target] is not None:
                 backup = new.with_name(new.name + ".old")
-                rollback.callback(restore, backup, target)
+                rollback.callback(restore, backup, target, written)
                 target.replace(backup)
+                if fingerprint(backup) != expected[target]:
+                    conflict(target)
             else:
-                rollback.callback(target.unlink, missing_ok=True)
+                rollback.callback(restore, None, target, written)
+            if os.path.lexists(target):
+                conflict(target)
             new.replace(target)
+            expected[target] = written
+        for path, required in expected.items():
+            if fingerprint(path) != required:
+                conflict(path)
         rollback.pop_all()
 print("Marketplace is built into Spotifast (AquaTune).", flush=True)
 if shutil.which("aquatune") != str(cli):
     print('For this shell run: export PATH="$HOME/.local/bin:$PATH"', flush=True)
+for path in (cli, app / "aquatune"):
+    if fingerprint(path) != expected[path]:
+        conflict(path)
 if subprocess.run([cli, "setup"]).returncode:
     sys.exit("AquaTune is installed. Check Spotify and retry with aquatune setup.")
 subprocess.run([cli, "status"], check=True)

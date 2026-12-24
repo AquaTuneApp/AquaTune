@@ -201,11 +201,13 @@ def playback_actions(page):
         const bar = document.createElement("div");
         bar.dataset.testid = "playback-progressbar";
         bar.innerHTML = '<input type="range" max="180" value="35">';
-        const attempts = [];
+        const attempts = [], events = [];
+        for (const name of ["input","change"]) bar.firstChild.addEventListener(name, () => events.push(name));
         function press() {
             notices.replaceChildren();
+            const before = bar.firstChild.value;
             button.click();
-            attempts.push([bar.firstChild.value, notices.textContent]);
+            attempts.push([before, bar.firstChild.value, notices.textContent, events.splice(0)]);
         }
         press();
         duration.after(bar);
@@ -215,12 +217,29 @@ def playback_actions(page):
         bar.firstChild.disabled = true;
         press();
         bar.firstChild.disabled = false;
+        const position = document.querySelector("[data-testid=playback-position]");
+        position.remove();
+        bar.firstChild.removeAttribute("value");
+        press();
+        duration.before(position);
+        position.textContent = "–:–";
+        bar.firstChild.setAttribute("max", "bad");
+        press();
+        bar.firstChild.setAttribute("max", "180");
+        bar.firstChild.setAttribute("value", "35");
+        bar.firstChild.value = "35";
+        position.remove();
+        press();
+        bar.firstChild.value = "35";
+        duration.before(position);
+        position.textContent = "0:35";
         press();
         return attempts;
     }""")
-    for value, message in attempts[:3]:
-        assert value == "35" and "Control unavailable" in message and "25 s" not in message
-    assert attempts[3] == ["25", "Playing · 25 s"]
+    for before, value, message, events in attempts[:-2]:
+        assert value == before and events == []
+        assert "Control unavailable" in message and "25 s" not in message
+    assert attempts[-2:] == [["35", "25", "Playing · 25 s", ["input", "change"]]] * 2
     assert page.evaluate("""() => {
         const {Menu, Player} = Spicetify;
         const notices = document.querySelector(".sf-notices");
@@ -249,8 +268,16 @@ def playback_actions(page):
             item.deregister();
             if (!notices.textContent.includes("Control unavailable")) calls.push("missing warning");
         }
-        return [calls, volume.firstChild.value];
-    }""") == [[], "50"]
+        const input = volume.firstChild;
+        const previous = input.value;
+        input.disabled = false;
+        input.min = "20";
+        input.value = "60";
+        const decrease = new Menu.Item("Volume down", false, Player.decreaseVolume).register();
+        decrease.element.click();
+        decrease.deregister();
+        return [calls, previous, input.value];
+    }""") == [[], "50", "56"]
 
 
 def exercise(browser):
@@ -295,7 +322,7 @@ def exercise(browser):
         palettes = f"https://raw.githubusercontent.com/example/palettes/{SHA}/"
         manifest = [
             {"name": "First", "main": "a.js"},
-            {"name": "Widgets", "main": "b.js"},
+            {"name": "Widgets", "main": "b.js", "branch": "café"},
             {"name": "Remote", "schemes": "color.ini"},
         ]
 
@@ -315,6 +342,8 @@ def exercise(browser):
                 return route.fulfill(json={"items": [item]}, headers=cors)
             if url in (
                 "https://api.github.com/repos/example/widgets/commits?per_page=1&sha=HEAD",
+                "https://api.github.com/repos/example/widgets/commits?per_page=1&sha=caf%C3%A9",
+                "https://api.github.com/repos/example/palettes/commits?per_page=1&sha=caf%C3%A9",
                 "https://api.github.com/repos/example/palettes/commits?per_page=1&sha=HEAD",
             ):
                 return route.fulfill(json=[{"sha": SHA}], headers=cors)
@@ -617,6 +646,21 @@ def exercise(browser):
             ["example/widgets", "extension"],
             ["example/widgets", "theme"],
         ]
+        assert page.evaluate("""async () => {
+            const request = AquaTuneCatalog.request;
+            const load = async code => {
+                const file = new File([code], "same.js");
+                const pkg = await request("inspect", {file});
+                await request("install", {ticket:pkg.ticket});
+                return pkg;
+            };
+            const first = await load("const apostrophe = s => /'/.test(s); import('https://example.org/module.js')");
+            const second = await load("const name = 'distinct'");
+            if (!first.notes.some(n => n.includes("additional code"))) return false;
+            try { await load("const name = 'distinct'"); }
+            catch (error) { return error.message === "Already installed" && first.files.main !== second.files.main; }
+            return false;
+        }""")
         manifest.append({"name": "First", "main": "another.js"})
         frame.locator("[data-kind=extension]").click()
         download.click()

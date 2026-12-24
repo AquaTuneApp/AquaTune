@@ -21,7 +21,7 @@ def row(name, detail, *actions):
 
 
 def hints(item):
-    if sys.platform == "win32" and (item.get("module") or item.get("web")):
+    if sys.platform == "win32" and item.get("web"):
         return [*item["notes"], "This extension needs a browser. Try it in Spotify Desktop."]
     return item["notes"]
 
@@ -48,7 +48,7 @@ def installed(store, title="Installed", runtime=None):
         actions = []
         if item["kind"] == "extension":
             if item["enabled"]:
-                if sys.platform == "linux" and (item.get("module") or item.get("web")):
+                if sys.platform == "linux" and item.get("web"):
                     actions.append(button("Open extension", "web", id=key))
                 actions.append(button("Disable", "disable", id=key))
             else:
@@ -196,9 +196,7 @@ def page(store, args, data):
         return installed(store)
     key = data["id"]
     if op == "web":
-        item, _ = webhost.entry(store, key)
-        if data["identity"] != package_identity(item):
-            raise Error("Package changed. Review it again.")
+        webhost.entry(store, key, data["identity"])
         webhost.bindings()
         pid = os.getppid()
         args_web = [
@@ -210,6 +208,8 @@ def page(store, args, data):
             args.spotifast_bin,
             "web",
             key,
+            "--identity",
+            data["identity"],
         ]
         if Path(f"/proc/{pid}/exe").resolve().name == "spotifast":
             args_web += ["--owner", str(pid)]

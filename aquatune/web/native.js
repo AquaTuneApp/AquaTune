@@ -65,12 +65,15 @@ const update = AquaTuneBridge({initial:initialPlayer,config:initialConfig,root:d
   onError:message => { if (errors.length < 8) errors.push(message.slice(0,240)); },
   client:"spotifast", mode:"native",
   send:(action,value)=>output.push({action,value})});
-let controls=[], version=0, track;
-function step(state,selection) {
+let controls=[], version=0;
+function updatePlayer(state) {
   const volumeChanged = state.volume !== Spicetify.Player.getVolume();
   update(state);
   if (volumeChanged) for (const observer of observers) observer.fn([{target:volumeBar,type:"attributes"}]);
+}
+function step(selection) {
   for (const [id,t] of Array.from(timers)) {
+    if (output.length) break;
     if (Date.now() < t.next) continue;
     if (t.repeat) t.next=Date.now()+t.interval;
     else timers.delete(id);
@@ -109,10 +112,8 @@ function collect() {
     actions.push({label:name,fn,click:()=>fn({key:name,keyCode:String(name).charCodeAt(0),preventDefault(){}},name)});
   }
   actions.splice(64);
-  const uri = Spicetify.Player.data?.item.uri;
-  if (track !== uri || controls.length !== actions.length || actions.some(({node,fn,label}, i) =>
+  if (controls.length !== actions.length || actions.some(({node,fn,label}, i) =>
     node !== controls[i].node || fn !== controls[i].fn || label !== controls[i].label)) version++;
-  track = uri;
   actions.forEach((a,i) => a.id = controlSession + ":" + version + ":" + i);
   controls = actions;
   return {actions, notes};
