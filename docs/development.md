@@ -8,10 +8,10 @@ Start with the [shared tutorial](plugin-tutorial.md) or `aquatune tutorial`. Run
 
 | Member | Behavior |
 | --- | --- |
-| `client`, `mode` | Player is `spotify` or `spotifast`. Mode is `native` or `web`. |
-| `supports(name)` | Tests for `player`, `events`, `settings`, `notify`, `ui.button`, `dom` or `ui.page`. Individual tracks can still restrict playback actions. |
-| `player.snapshot()` | Returns a fresh object with `track`, `positionMs`, `durationMs`, `playing` and `volume`. A selected track has `title`, `artist`, `album` and `uri`. Missing strings are empty and a missing track is `null`. |
-| `player` | `play()`, `pause()`, `toggle()`, `next()`, `previous()`, `seek(ms)` and `setVolume(level)`. Volume ranges from 0 to 1. |
+| `client`, `mode` | Player is `spotify`, `spotifast` or `mpris` in the companion. Mode is `native` or `web`. |
+| `supports(name)` | Tests for `player`, `events`, `settings`, `notify`, `ui.button`, `dom`, `ui.page`, `player.like` or `player.modes`. Individual tracks can still restrict playback actions. |
+| `player.snapshot()` | Returns a fresh object with `track`, `positionMs`, `durationMs`, `playing`, `volume`, `liked`, `shuffle` and `repeat`. The last three are `null` when the player does not report them. A selected track has `title`, `artist`, `album` and `uri`. Missing strings are empty and a missing track is `null`. |
+| `player` | `play()`, `pause()`, `toggle()`, `next()`, `previous()`, `seek(ms)` and `setVolume(level)`. Volume ranges from 0 to 1. Check `player.like` before `setLiked(liked)` and `player.modes` before `setShuffle(on)` or `setRepeat(mode)`. Repeat is `off`, `context` or `track`. |
 | `on(event, fn)` | Subscribe to `track`, `playback`, `progress` or `volume`. The callback receives state. The return value unsubscribes. |
 | `notify(message, error?, durationMs?)` | Shows a short message. Native Spotifast displays it in the plugin card. |
 | `ui.button({label, onClick})` | Returns a control with an editable `label` and a `remove()` method. The click handler receives current state. |

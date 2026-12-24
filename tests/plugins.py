@@ -13,13 +13,25 @@ from aquatune import clients, market
 from aquatune.core import Store
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ["Loop Section", "Never Again", "Sleep Timer", "Moments", "Quick Seek", "Volume Steps"]
+NAMES = [
+    "Loop Section",
+    "Never Again",
+    "Sleep Timer",
+    "Moments",
+    "Quick Seek",
+    "Volume Steps",
+    "Player Modes",
+    "Listening Stats",
+    "Resume Long Tracks",
+    "Fresh Only",
+]
 PAGE = b"""<!doctype html><body><div id="main"><button aria-label="Home">Home</button>
 <div><main style="height:480px"><div>Library</div></main></div>
 <footer data-testid="now-playing-bar"><div data-testid="now-playing-widget">
 <a data-testid="context-item-link" href="/track/t0">Song 0</a>
 <span data-testid="context-item-info-artist">Band</span></div>
 <button data-testid="control-button-playpause" data-paused="false">P</button>
+<button data-testid="control-button-shuffle" aria-checked="false">S</button>
 <button data-testid="control-button-skip-forward">N</button>
 <span data-testid="playback-position">0:35</span><span data-testid="playback-duration">3:00</span>
 <div data-testid="playback-progressbar"><input type="range" max="180" value="35"></div>
@@ -35,6 +47,7 @@ get("control-button-skip-forward").onclick = () => {
 };
 get("control-button-playpause").onclick = event =>
   event.target.dataset.paused = event.target.dataset.paused === "false" ? "true" : "false";
+get("control-button-shuffle").onclick = event => event.target.setAttribute("aria-checked", "true");
 get("playback-progressbar").firstChild.oninput = event =>
   get("playback-position").textContent =
     Math.floor(event.target.value / 60) + ":" + String(event.target.value % 60).padStart(2, "0");
@@ -80,6 +93,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     def expect(name, text):
         page.wait_for_function("([id, text]) => get(id).textContent === text", arg=[name, text])
 
+    page.wait_for_function("AquaTune.supports('player.like')")
     press("+30 s")
     expect("playback-position", "1:05")
     press("Save this moment")
@@ -108,4 +122,4 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     assert page.evaluate("song") == 4
     assert not errors, errors
     browser.close()
-    print("PASS all six plugins together in Chromium")
+    print("PASS all ten plugins together in Chromium")

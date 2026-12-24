@@ -63,7 +63,7 @@ Object.assign(globalThis,{setInterval,setTimeout,clearInterval,clearTimeout,loca
 const errors = [];
 const update = AquaTuneBridge({initial:initialPlayer,config:initialConfig,root:document.body,storage:localStorage,
   onError:message => { if (errors.length < 8) errors.push(message.slice(0,240)); },
-  client:"spotifast", mode:"native",
+  client:hostClient, mode:"native",
   send:(action,value)=>output.push({action,value})});
 let controls=[], version=0;
 function updatePlayer(state) {

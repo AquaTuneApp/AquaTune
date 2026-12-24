@@ -58,5 +58,45 @@
     "aquatune": {
       "api": 1
     }
+  },
+  {
+    "name": "Player Modes",
+    "description": "Switch shuffle and repeat and like the current track.",
+    "main": "plugins/player-modes.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Listening Stats",
+    "description": "See your listening time, top tracks and top artists. Data stays on your computer.",
+    "main": "plugins/listening-stats.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Resume Long Tracks",
+    "description": "Continue podcasts, mixes and other long tracks where you stopped.",
+    "main": "plugins/resume-long.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
+  },
+  {
+    "name": "Fresh Only",
+    "description": "Skip tracks you already heard in the last 24 hours.",
+    "main": "plugins/fresh-only.js",
+    "readme": "plugins/README.md",
+    "preview": "packaging/aquatune.png",
+    "aquatune": {
+      "api": 1
+    }
   }
 ]

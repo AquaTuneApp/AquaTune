@@ -17,7 +17,7 @@ QUERY_TIMEOUT = 2 * COMMAND_TIMEOUT + URI_TIMEOUT + 1
 
 
 class Extension:
-    def __init__(self, store, key, code, state, *, source, config=None):
+    def __init__(self, store, key, code, state, *, source, config=None, client="spotifast"):
         if sys.platform != "win32":
             root = Path.home() / ".local/share/aquatune"
             if Path(sys.argv[0]).resolve() == (root / "desktop/aquatune").resolve():
@@ -42,6 +42,7 @@ class Extension:
         self.ctx.set(
             "initialConfig", self.ctx.parse_json(json.dumps(config or runtime.config(store.read())))
         )
+        self.ctx.set("hostClient", client)
         self.ctx.set("hostPlatform", "Win32" if sys.platform == "win32" else "Linux x86_64")
         self.ctx.eval(resource("native.js"))
         self.ctx.eval("(function(){\n" + code + "\n})();")

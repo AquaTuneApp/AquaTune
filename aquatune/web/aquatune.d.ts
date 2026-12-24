@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /** AquaTune API v1. Available globally before the entry script runs. */
 declare namespace AquaTune {
-  type Client = "spotify" | "spotifast";
+  type Client = "spotify" | "spotifast" | "mpris";
+  type Repeat = "off" | "context" | "track";
   type Mode = "native" | "web";
-  type Feature = "player" | "events" | "settings" | "notify" | "ui.button" | "ui.page" | "dom";
+  type Feature = "player" | "events" | "settings" | "notify" | "ui.button" | "ui.page" | "dom" | "player.like" | "player.modes";
   type PlayerEvent = "track" | "playback" | "progress" | "volume";
   type Dispose = () => void;
   interface Track {
@@ -20,6 +21,10 @@ declare namespace AquaTune {
     durationMs: number;
     /** A fraction from 0 to 1. */
     volume: number;
+    /** Null when the player does not report it. */
+    liked: boolean | null;
+    shuffle: boolean | null;
+    repeat: Repeat | null;
   }
   interface Player {
     snapshot(): State;
@@ -31,6 +36,11 @@ declare namespace AquaTune {
     /** Absolute milliseconds. Commands currently round to whole seconds. */
     seek(ms: number): void;
     setVolume(level: number): void;
+    /** Only when supports("player.like") is true. */
+    setLiked(liked: boolean): void;
+    /** Only when supports("player.modes") is true. */
+    setShuffle(on: boolean): void;
+    setRepeat(mode: Repeat): void;
   }
   interface Settings {
     get<T = unknown>(key: string): T | null;
