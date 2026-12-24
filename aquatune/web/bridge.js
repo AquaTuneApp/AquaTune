@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Small, host-neutral surface for classic Spicetify extensions.
 window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, initial = {}, config = {},
-  client = "spotify", mode = "web", pages, mount, overlayRoot = root, onError}) {
+  client = "spotify", mode = "web", pages, mount, group, overlayRoot = root, onError}) {
   if (window.Spicetify || window.AquaTune) throw Error("Another customization runtime is active");
   let state = {};
   let sent = false;
@@ -470,7 +470,7 @@ window.AquaTuneBridge = function ({send:control, read, dispatch, root, storage, 
     Config: config, SVGIcons: {
       clock: '<circle cx="8" cy="8" r="7" stroke="currentColor" fill="none"/><path d="M8 3v5l3 2" fill="none" stroke="currentColor"/>'
     }};
-  window.AquaTune = window.AquaTuneSDK({client, mode, pages, Player, Item, storage, seek, report,
+  window.AquaTune = window.AquaTuneSDK({client, mode, pages, group, Player, Item, storage, seek, report,
     state: read || (() => state), notify: showNotification});
   update(initial);
   return update;

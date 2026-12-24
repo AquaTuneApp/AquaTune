@@ -119,6 +119,18 @@
     const left = rightEdge - dock.offsetWidth - 8;
     dock.style.left = (left < 8 && home ? home.right + 8 : Math.max(8,left)) + "px";
     dock.style.top = top + "px";
+    fit();
+  }
+  // Keep the open menu inside the window and clear of the playback bar.
+  function fit() {
+    if (!menu.open) return;
+    const box = menu.getBoundingClientRect();
+    const bar = control("now-playing-bar")?.getBoundingClientRect();
+    const top = box.bottom + 8;
+    const bottom = bar && bar.top > top + 160 ? bar.top : innerHeight;
+    list.style.top = top + "px";
+    list.style.maxHeight = Math.max(80, bottom - top - 8) + "px";
+    list.style.left = Math.max(8, Math.min(box.left, innerWidth - list.offsetWidth - 8)) + "px";
   }
   requestAnimationFrame(place);
   window.addEventListener("resize", place);
@@ -188,10 +200,10 @@
       const top = slot.startsWith("top-");
       const before = slot === "playbar" ? lyrics : slot === "widget" ? like :
         top && dock.dataset.size === "wide" ? (slot === "top-left" ? catalog : menu) : null;
-      const target = before?.parentElement || (slot === "widget" && widget) || menu;
+      const target = before?.parentElement || (slot === "widget" && widget) || list;
       if (button.parentElement !== target) target.insertBefore(button, before || null);
-      button.classList.toggle("aquatune-control", target !== menu);
-      button.classList.toggle("aquatune-fallback", target === menu);
+      button.classList.toggle("aquatune-control", target !== list);
+      button.classList.toggle("aquatune-fallback", target === list);
     }
   }
   const active = el => ["aria-pressed", "aria-checked"].some(k => el?.getAttribute(k) === "true");
@@ -296,13 +308,19 @@
   const heading = document.createElement("summary");
   heading.textContent = "AquaTune";
   heading.title = "AquaTune";
-  menu.append(heading);
+  const list = document.createElement("div");
+  list.id = "aquatune-menu";
+  menu.append(heading, list);
+  menu.addEventListener("toggle", fit);
+  const tabs = document.createElement("div");
+  tabs.className = "aquatune-tabs";
+  list.append(tabs);
   for (const [name,tab] of [["Extensions", "library"], ["Themes", "themes"]]) {
     const link = document.createElement("button");
     link.className = "sf-action";
     link.textContent = name;
     link.onclick = () => { menu.open = false; open(tab); };
-    menu.append(link);
+    tabs.append(link);
   }
   dock.append(menu);
   document.addEventListener("pointerdown", e => { if (!dock.contains(e.target)) menu.open = false; });
@@ -312,7 +330,20 @@
     else if (page) leave();
   });
   syncControls();
-  const update = window.AquaTuneBridge({send, read, root:menu, storage:localStorage, initial:read(),
+  // Buttons of one AquaTune plugin share a titled section.
+  const groups = new Map();
+  function group(id) {
+    if (!groups.has(id)) {
+      const section = document.createElement("section");
+      const title = document.createElement("h4");
+      title.textContent = (id[0].toUpperCase() + id.slice(1)).replace(/[-_.]+/g, " ");
+      section.append(title);
+      list.append(section);
+      groups.set(id, section);
+    }
+    return groups.get(id);
+  }
+  const update = window.AquaTuneBridge({send, read, group, root:list, storage:localStorage, initial:read(),
     client:"spotify", mode:"web", pages, mount, overlayRoot:document.body});
   window.AquaTuneBrowser(window.AquaTuneProfile.version);
   setInterval(() => update(read()), 400);

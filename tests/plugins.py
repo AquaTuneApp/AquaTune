@@ -27,7 +27,7 @@ NAMES = [
 ]
 PAGE = b"""<!doctype html><body><div id="main"><button aria-label="Home">Home</button>
 <div><main style="height:480px"><div>Library</div></main></div>
-<footer data-testid="now-playing-bar"><div data-testid="now-playing-widget">
+<footer data-testid="now-playing-bar" style="position:fixed;bottom:0;left:0;right:0;height:72px"><div data-testid="now-playing-widget">
 <a data-testid="context-item-link" href="/track/t0">Song 0</a>
 <span data-testid="context-item-info-artist">Band</span></div>
 <button data-testid="control-button-playpause" data-paused="false">P</button>
@@ -130,6 +130,21 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     page.evaluate("get('control-button-skip-forward').click()")
     page.wait_for_function("get('control-button-playpause').dataset.paused === 'true'")
     assert page.evaluate("song") == 4
+    menu = page.locator("#aquatune-menu")
+    page.locator("#aquatune-panel summary").click()
+    for size in ((1920, 1080), (1280, 720), (800, 600), (420, 480)):
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        page.wait_for_timeout(300)
+        box = menu.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= size[0], (size, box)
+        assert box["y"] >= 0 and box["y"] + box["height"] <= size[1] - 72, (size, box)
+        for button in (menu.locator("button").first, menu.locator("button:visible").last):
+            button.scroll_into_view_if_needed()
+            button.click(trial=True)
+        assert menu.locator("section:visible h4").count() == len(NAMES)
+        if os.getenv("SCREENSHOTS"):
+            menu.evaluate("node => node.scrollTop = 0")
+            page.screenshot(path=f"{os.environ['SCREENSHOTS']}/menu-{size[0]}.png")
     assert not errors, errors
     browser.close()
     print("PASS all ten plugins together in Chromium")

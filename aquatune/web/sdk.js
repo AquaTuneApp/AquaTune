@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Shared by the Spotify page, Spotifast's QuickJS engine and the optional web hosts.
-window.AquaTuneSDK = function ({client, mode, pages, Player, Item, storage, seek, state, notify, report}) {
+window.AquaTuneSDK = function ({client, mode, pages, group, Player, Item, storage, seek, state, notify, report}) {
   const plugins = new Set();
   const events = new Map([
     ["track", "songchange"], ["playback", "onplaypause"],
@@ -105,6 +105,7 @@ window.AquaTuneSDK = function ({client, mode, pages, Player, Item, storage, seek
       const item = new Item(label, false, () => {
         try { onClick(snapshot()); } catch (e) { report(id + ": " + e); }
       }).register();
+      group?.(id).append(item.element);
       return {
         get label() { return item.name; },
         set label(text) { item.name = String(text); },
