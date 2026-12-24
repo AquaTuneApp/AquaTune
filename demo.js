@@ -2,6 +2,57 @@
 // This silent example has no connection to the desktop players.
 (() => {
   const el = id => document.getElementById(id);
+  const tabs = [...document.querySelectorAll('#install [role="tab"]')];
+  const copy = el("copy-command");
+  let feedback;
+  function clearFeedback() {
+    clearTimeout(feedback);
+    copy.classList.remove("copied");
+    el("copy-status").textContent = "";
+  }
+  function activate(tab) {
+    clearFeedback();
+    for (const item of tabs) {
+      const active = item === tab;
+      item.tabIndex = active ? 0 : -1;
+      item.setAttribute("aria-selected", String(active));
+      el(item.getAttribute("aria-controls")).hidden = !active;
+    }
+    const windows = tab.id === "windows-tab";
+    el("terminal").textContent = windows ? "PowerShell" : "a terminal";
+    el("review-script").href = "https://github.com/AquaTuneApp/AquaTune/blob/main/install." + (windows ? "ps1" : "sh");
+  }
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => activate(tab));
+    tab.addEventListener("keydown", event => {
+      const index = tabs.indexOf(tab);
+      const keys = { ArrowRight:(index + 1) % tabs.length, ArrowLeft:(index + tabs.length - 1) % tabs.length,
+        Home:0, End:tabs.length - 1 };
+      const next = tabs[keys[event.key]];
+      if (!next) return;
+      event.preventDefault();
+      activate(next);
+      next.focus();
+    });
+  }
+  const platform = navigator.userAgentData?.platform || navigator.platform;
+  activate(el(/^Linux/i.test(platform) ? "linux-tab" : "windows-tab"));
+  copy.addEventListener("click", async () => {
+    clearFeedback();
+    const panel = document.querySelector('#install [role="tabpanel"]:not([hidden])');
+    const code = panel.querySelector("code");
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      if (panel.hidden) return;
+      copy.classList.add("copied");
+      el("copy-status").textContent = "Copied";
+    } catch {
+      if (panel.hidden) return;
+      getSelection().selectAllChildren(code);
+      el("copy-status").textContent = "Selected";
+    }
+    feedback = setTimeout(clearFeedback, 1800);
+  });
   const player = document.querySelector(".player");
   const range = el("position");
   const bars = el("bars");
