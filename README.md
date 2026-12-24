@@ -2,7 +2,65 @@
 
 # AquaTune
 
-Customize Spotify Desktop and Spotifast with one CLI, an in-player Marketplace and a shared plugin API. This is a preview release for Windows x64 and Linux. AquaTune runs independently of Spicetify.
+Plugins, themes and synced lyrics for Spotify Desktop on **Windows** and **Linux**. One command installs everything, including a Marketplace inside the player. You do not need Spicetify.
+
+<p align="center"><img src="docs/images/lyrics.png" width="760" alt="Aqua Lyrics showing large synced lyrics over the album colors"></p>
+
+## Install
+
+**1. Quit Spotify completely**, including its tray icon.
+
+**2. Run one command.**
+
+Windows x64, in PowerShell:
+
+```powershell
+iwr -useb https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.ps1 | iex
+```
+
+Linux x86-64, in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.sh | sh
+```
+
+**3. Open Spotify** and click **Marketplace** next to Home.
+
+You can read the [PowerShell script](install.ps1) or [shell script](install.sh) first. Both check the download against a fixed SHA-256 digest. Installers for offline use are on the [release page](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.2.0-preview.1).
+
+**No Marketplace button?** On Linux, Spotify from a system package has to be copied to your home folder first. The [installation guide](docs/install.md) has the commands, and explains updates and removal.
+
+## Add plugins
+
+In Marketplace, type `AquaTuneApp/AquaTune` in the search box and press Enter. Choose **Download** next to a plugin and follow the prompts.
+
+<p align="center"><img src="docs/images/marketplace.png" width="560" alt="Marketplace listing the AquaTune plugins with Download buttons"></p>
+
+| Plugin | What it does |
+| --- | --- |
+| **Aqua Lyrics** | Full-page synced lyrics. The button is beside Spotify's own lyrics button |
+| **Quiet Ads** | Silences advertisements and hides ad panels. Ads are not skipped |
+| **Sleep Timer** | Pauses after 15, 30 or 60 minutes or at the end of the track |
+| **Never Again** | Skips tracks and artists you block |
+| **Loop Section** | Repeats a part of a track |
+
+There are [seven more](plugins/README.md). From a terminal, quit Spotify and run:
+
+```sh
+aquatune install AquaTuneApp/AquaTune --name "Aqua Lyrics" --enable
+aquatune apply spotify
+```
+
+Marketplace also finds themes and extensions made for Spicetify. Many work, but not all of them. Review third-party code before you enable it.
+
+## Good to know
+
+- This is a preview. The [compatibility report](docs/compatibility.md) lists what has been tested. Playback on a real Windows computer has not been tested yet.
+- Your original Spotify files are saved before the first change. `aquatune restore spotify` puts them back.
+- AquaTune also installs **Spotifast (AquaTune)**, a light native player with the same Marketplace.
+- Found a problem? [Open an issue](https://github.com/AquaTuneApp/AquaTune/issues) and include the output of `aquatune status`.
+
+## Supported players
 
 | Feature | Spotify Desktop | Spotifast with the AquaTune adapter |
 | --- | --- | --- |
@@ -10,80 +68,6 @@ Customize Spotify Desktop and Spotifast with one CLI, an in-player Marketplace a
 | AquaTune v1 plugins | Buttons, events, playback, settings and pages | Buttons, events, playback and settings in QuickJS |
 | Community extensions | A subset of the Spicetify API with React 18 | Commands and events for compatible scripts |
 | Themes | Palette and web CSS | Native palette |
-
-The [compatibility report](docs/compatibility.md) describes which features have been tested. Some extensions require private Spotify APIs, a browser DOM or permission from another service. Spicy Lyrics playback and full compatibility with the community catalog remain unverified.
-
-## Install the preview
-
-[Website](https://aquatuneapp.github.io/#install) · [Preview downloads and checksums](https://github.com/AquaTuneApp/AquaTune/releases/tag/v0.2.0-preview.1)
-
-Review the [PowerShell script](install.ps1) or [shell script](install.sh) before running a command. Each downloads the matching preview and verifies its SHA-256 digest. You can also use the installers directly.
-
-Marketplace ships inside AquaTune on both platforms. Quit Spotify Desktop before installing if you want automatic activation. Your original UI is saved before the first change. A running Spotify session stays open and you can finish activation later with `aquatune setup`.
-
-### Windows x64
-
-Run in PowerShell 5.1 or newer.
-
-```powershell
-iwr -useb https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.ps1 | iex
-```
-
-For offline setup, double-click `AquaTune-Setup-0.2.0-x64.exe` or extract the setup ZIP and run `.\Install-AquaTune.ps1` in PowerShell. The [Windows guide](docs/windows.md) covers the installer, portable package and cross-build. Python and QuickJS are bundled.
-
-### Linux x86-64
-
-Run in a terminal.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/AquaTuneApp/AquaTune/main/install.sh | sh
-```
-
-For offline setup, run `sh install-aquatune.sh` in the directory containing the generated offline installer. Use `sh install-aquatune.sh --check` to verify the payload first. This preview needs Python 3.10+, glibc 2.39+, ALSA and PipeWire libraries. It installs QuickJS and the adapted player under `~/.local/share/aquatune/desktop`. Existing Spotifast executables stay in place. Open **Spotifast (AquaTune)** from your desktop menu. Put `~/.local/bin` on PATH to use the CLI.
-
-### Build from source on Linux
-
-The first build fetches pinned frontend dependencies. For the full native build, install Spotifast's upstream Rust and system build dependencies.
-
-```sh
-git clone --depth 1 --branch v0.18.0 https://github.com/crmne/spotifast.git ../spotifast-0.18.0
-python3 build.py
-integrations/spotifast/build.sh ../spotifast-0.18.0 linux
-python3 packaging/linux/build.py
-sh dist/install-aquatune.sh
-```
-
-The preview omits the optional MilkDrop and Soloist visualizers on both platforms. The optional web extension host needs PyGObject, GTK 4 and WebKitGTK 6.
-
-## First launch
-
-Open Spotify Desktop once and quit it fully before applying changes. Use a private, writable installation owned by your user. AquaTune looks in ~/.local/share/spotify and the user configuration directory on Linux, and in %APPDATA% and %LOCALAPPDATA% on Windows. Shared or already customized clients are unsupported. Start the bundled Spotifast build to use its Marketplace. After its first launch, close it and run `aquatune apply spotifast` to set the shared palette.
-
-```sh
-aquatune status
-aquatune setup
-```
-
-Reopen the player and choose **Marketplace** next to **Home**. Download a package, review its source and choose to apply it or keep browsing. Enabled scripts can access their host environment. Review third-party code before enabling it.
-
-## CLI
-
-```sh
-aquatune --help
-aquatune market search "seek song"
-aquatune market show Tetrax-10/Spicetify-Extensions
-aquatune install Tetrax-10/Spicetify-Extensions --name "Seek Song"
-aquatune list
-aquatune enable seek-song
-aquatune theme lagoon
-aquatune apply spotify
-```
-
-`aquatune import` reads a local Spicetify profile and leaves imported scripts disabled. `aquatune open` opens Marketplace in the adapted Spotifast client.
-
-Spotify stores in-player downloads locally. The CLI exports your shared packages, including disabled scripts, into the private client when you apply. Spotify remembers decisions for the reviewed source and file hashes. Review older name-only approvals again. Spotifast installs a theme after you confirm the restart. If the player must exit before its settings can change, the download remains available until the change succeeds.
-
-AquaTune stores profiles and original files in `%APPDATA%\aquatune` on Windows and `$XDG_CONFIG_HOME/aquatune` or `~/.config/aquatune` on Linux. Use `aquatune restore spotify` to restore Spotify's original UI or `aquatune restore spotifast` to restore its palette. The native page is compiled into the adapted player. After a Spotify update, run `aquatune backup spotify --refresh` only after verifying the new client is clean. Then run `aquatune apply spotify`. Preserve any manually edited files first.
 
 ## Other players on Linux
 

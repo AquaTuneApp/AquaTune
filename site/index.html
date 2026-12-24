@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#060c19">
-  <meta name="description" content="Build a plugin for Spotify and Spotifast with AquaTune. Try a silent rewind demo, explore themes and learn how one JavaScript file can control both players.">
+  <meta name="description" content="Plugins, themes and synced lyrics for Spotify Desktop on Windows and Linux. Install AquaTune with one command.">
   <title>AquaTune · Plugins for Spotify and Spotifast</title>
   <link rel="canonical" href="https://aquatuneapp.github.io/">
   <link rel="icon" href="aquatune.svg" type="image/svg+xml">
@@ -36,7 +36,7 @@
         <div class="copy">
           <p class="status"><span></span>Preview 0.2.0 <b>·</b> Windows &amp; Linux</p>
           <h1>One plugin.<br><em>Two players.</em></h1>
-          <p class="lead">Customize Spotify and Spotifast with AquaTune. Browse themes and extensions in Marketplace or build your own with JavaScript.</p>
+          <p class="lead">Add synced lyrics, plugins and themes to Spotify and Spotifast. Install AquaTune with one command, pick what you like in Marketplace or build your own with JavaScript.</p>
           <section class="install" id="install" aria-label="Install AquaTune">
             <div role="tablist" aria-label="Operating system">
               <button id="windows-tab" type="button" role="tab" aria-selected="true" aria-controls="windows-command">
@@ -116,6 +116,8 @@
         </article>
       </div>
       <details><summary>Which platforms can I use?</summary><p>The preview includes the CLI, QuickJS and Spotifast with Marketplace built in. It connects to a private, writable Spotify Desktop installation owned by your user. On Linux x86-64, use Python 3.10 or newer, glibc 2.39 or newer, ALSA and PipeWire. The unsigned Windows x64 installer has been tested under Wine. Playback on Windows still needs verification.</p></details>
+      <details><summary>How do I add lyrics and other plugins?</summary><p>Open Marketplace beside Home, type <code>AquaTuneApp/AquaTune</code> in the search box and press Enter. Choose Download next to Aqua Lyrics, Quiet Ads, Sleep Timer or any other plugin. <a href="https://github.com/AquaTuneApp/AquaTune/blob/main/plugins/README.md">See all twelve plugins</a>.</p></details>
+      <details><summary>Marketplace does not appear. What now?</summary><p>Quit Spotify completely and run <code>aquatune setup</code>. On Linux, Spotify from a system package has to be copied to your home folder first. The <a href="https://github.com/AquaTuneApp/AquaTune/blob/main/docs/install.md">installation guide</a> has the commands and explains updates and removal.</p></details>
       <details><summary>How do I finish setup?</summary><p>Open the included Spotifast build or restart Spotify Desktop and choose Marketplace beside Home. If Spotify was running or missing during installation, launch it once, quit it and run <code>aquatune setup</code>. Use <code>aquatune status</code> to check which players were found.</p></details>
       <details>
         <summary>Does every Spicetify extension work?</summary>
