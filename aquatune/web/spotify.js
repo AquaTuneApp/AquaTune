@@ -132,7 +132,13 @@
   }
   const play = () => control("control-button-playpause");
   const seek = () => find('[data-testid="playback-progressbar"] input, [data-testid="progress-bar"] input');
-  const volume = () => find('[data-testid="volume-bar"] input, [data-testid="volume-bar-slider"] input');
+  function volume() {
+    const input = find('[data-testid="volume-bar"] input, [data-testid="volume-bar-slider"] input');
+    // Browsers round a range to its step. Spotify's 10% step would hide or undo finer levels.
+    const step = (Number(input?.max || 100) - Number(input?.min || 0)) / 100;
+    if (input && step > 0 && !(Number(input.step || 1) <= step)) input.step = String(step);
+    return input;
+  }
   const shuffle = () => control("control-button-shuffle");
   const repeat = () => control("control-button-repeat");
   const heart = () => find('[data-testid="now-playing-widget"] [data-testid="add-button"], [data-testid="now-playing-widget"] [aria-checked]');
@@ -255,8 +261,16 @@
     const slider = range(input);
     if (!available(input) || !slider || !Number.isFinite(fraction)) throw Error("Control unavailable: " + action);
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    set.call(input, slider.min + (slider.max - slider.min) * Math.min(1, Math.max(0, fraction)));
-    for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, {bubbles: true}));
+    const step = input.getAttribute("step");
+    // Deliver the exact value, then give the control its own step back.
+    input.step = "any";
+    try {
+      set.call(input, slider.min + (slider.max - slider.min) * Math.min(1, Math.max(0, fraction)));
+      for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, {bubbles: true}));
+    } finally {
+      if (step === null) input.removeAttribute("step");
+      else input.step = step;
+    }
   }
   function send(action, value) {
     const state = read();

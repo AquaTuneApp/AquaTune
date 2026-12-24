@@ -34,8 +34,8 @@ PAGE = b"""<!doctype html><body><div id="main"><button aria-label="Home">Home</b
 <button data-testid="control-button-shuffle" aria-checked="false">S</button>
 <button data-testid="control-button-skip-forward">N</button>
 <span data-testid="playback-position">0:35</span><span data-testid="playback-duration">3:00</span>
-<div data-testid="playback-progressbar"><input type="range" max="180" value="35"></div>
-<div data-testid="volume-bar"><input type="range" max="1" step="0.01" value="0.5"></div>
+<div data-testid="playback-progressbar"><input type="range" max="180" step="5" value="35"></div>
+<div data-testid="volume-bar"><input type="range" max="1" step="0.1" value="0.5"></div>
 </footer></div><script>
 const get = id => document.querySelector('[data-testid="' + id + '"]');
 let song = 0;
@@ -94,15 +94,25 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         page.wait_for_function("([id, text]) => get(id).textContent === text", arg=[name, text])
 
     page.wait_for_function("AquaTune.supports('player.like')")
+    page.evaluate("get('playback-position').textContent = '0:37'")
+    page.wait_for_function("AquaTune.supports('player')")
+    page.wait_for_timeout(1200)
     press("+30 s")
-    expect("playback-position", "1:05")
+    expect("playback-position", "1:07")
+    page.evaluate("get('playback-position').textContent = '1:05'")
+    page.wait_for_timeout(1200)
     press("Save this moment")
     press("Restart track")
     expect("playback-position", "0:00")
     press("Go to 1:05")
     expect("playback-position", "1:05")
-    press("Volume +5%")
-    page.wait_for_function("get('volume-bar').firstChild.value === '0.55'")
+    # Spotify's own slider moves in steps of 10%. Every smaller change has to survive that.
+    for label, volume in (("−5%", 45), ("−1%", 44), ("+1%", 45), ("+5%", 50)):
+        press("Volume " + label)
+        page.wait_for_function(
+            "value => Math.round(get('volume-bar').firstChild.value * 100) === value", arg=volume
+        )
+        press(f"Remember {volume}%")
     press("Loop · set A")
     press("+10 s")
     expect("playback-position", "1:15")
