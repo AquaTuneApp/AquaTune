@@ -85,6 +85,18 @@ Spotify stores in-player downloads locally. The CLI exports your shared packages
 
 AquaTune stores profiles and original files in `%APPDATA%\aquatune` on Windows and `$XDG_CONFIG_HOME/aquatune` or `~/.config/aquatune` on Linux. Use `aquatune restore spotify` to restore Spotify's original UI or `aquatune restore spotifast` to restore its palette. The native page is compiled into the adapted player. After a Spotify update, run `aquatune backup spotify --refresh` only after verifying the new client is clean. Then run `aquatune apply spotify`. Preserve any manually edited files first.
 
+## Other players on Linux
+
+The companion runs your enabled AquaTune plugins with any player that supports the MPRIS desktop standard. Swiftify and the unmodified Spotify client implement it. Player files stay unchanged.
+
+```sh
+aquatune install AquaTuneApp/AquaTune --name "Sleep Timer" --enable
+aquatune companion --list
+aquatune companion --player swiftify
+```
+
+Type the number of a control to use it. Themes, Marketplace pages and likes are unavailable in the companion because MPRIS does not provide them. It needs `busctl` from systemd and was tested against a simulated player. See the [bundled plugins](plugins/README.md).
+
 ## Write one plugin for both players
 
 ```sh

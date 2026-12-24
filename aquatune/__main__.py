@@ -40,6 +40,11 @@ def parser():
     web.add_argument("--owner", type=int, help=argparse.SUPPRESS)
     commands.add_parser("engine", help="run native Spotifast extensions")
     commands.add_parser("ui", help="native client JSON request on stdin")
+    companion = commands.add_parser(
+        "companion", help="run enabled plugins with any Linux player that supports MPRIS"
+    )
+    companion.add_argument("--player", help="player name, such as swiftify or spotify")
+    companion.add_argument("--list", action="store_true", help="show the players that are running")
     commands.add_parser("status", help="show discovered clients and current profile")
     commands.add_parser("setup", help="connect the built-in Marketplace to Spotify Desktop")
     commands.add_parser("list", help="list packages, hashes and compatibility hints")
@@ -139,6 +144,10 @@ def execute(args):
         from . import engine
 
         return engine.run(store, args)
+    if cmd == "companion":
+        from . import companion
+
+        return companion.run(store, args)
     if cmd == "ui":
         from .native import respond
 

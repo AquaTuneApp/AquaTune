@@ -9,7 +9,18 @@ from aquatune import engine, market
 from aquatune.core import Store
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ["Loop Section", "Never Again", "Sleep Timer", "Moments", "Quick Seek", "Volume Steps"]
+NAMES = [
+    "Loop Section",
+    "Never Again",
+    "Sleep Timer",
+    "Moments",
+    "Quick Seek",
+    "Volume Steps",
+    "Player Modes",
+    "Listening Stats",
+    "Resume Long Tracks",
+    "Fresh Only",
+]
 SONG = {
     "title": "Song",
     "artist": "Band",
@@ -18,6 +29,9 @@ SONG = {
     "position": 35000,
     "duration": 180000,
     "volume": 0.5,
+    "shuffle": False,
+    "repeat": "off",
+    "saved": False,
 }
 OTHER = {**SONG, "title": "Other", "artist": "Someone", "uri": "spotify:track:two", "position": 0}
 NEXT = [{"action": "next"}]
@@ -204,3 +218,99 @@ class Plugins(unittest.TestCase):
         self.press("Remember 42%", {**SONG, "volume": 0.42})
         self.load("Volume Steps")
         self.assertEqual(self.press("Set volume to 42%"), volume(42))
+
+    def test_player_modes(self):
+        self.load("Player Modes")
+        self.assertEqual(self.last["labels"], ["Shuffle · off", "Repeat · off", "Like"])
+        self.assertEqual(self.press("Shuffle · off"), [{"action": "shuffle", "value": "on"}])
+        self.assertEqual(self.press("Repeat · off"), [{"action": "repeat", "value": "context"}])
+        self.assertEqual(self.press("Like"), [{"action": "like"}])
+        state = {**SONG, "position": 36000, "saved": True, "repeat": "track", "shuffle": True}
+        self.step(state)
+        self.assertEqual(self.press("Repeat · one", state), [{"action": "repeat", "value": "off"}])
+        self.assertEqual(self.press("Remove like", state), [{"action": "like"}])
+
+    def test_player_modes_without_support(self):
+        plain = {k: v for k, v in SONG.items() if k not in ("shuffle", "repeat", "saved")}
+        self.load("Player Modes", plain)
+        for label in ("Shuffle", "Repeat", "Like"):
+            self.assertEqual(self.press(label, plain), [])
+            self.assertIn("does not support", self.last["note"])
+
+    def play(self, state, start, end):
+        commands = []
+        for position in range(start, end + 1, 5000):
+            self.wait(5)
+            commands += self.step({**state, "position": position})
+        return commands
+
+    def test_listening_stats(self):
+        self.load("Listening Stats", {**SONG, "position": 0})
+        self.play(SONG, 0, 65000)
+        self.assertIn("Today · 1 min", self.last["labels"])
+        self.step({**SONG, "position": 170000})
+        self.assertIn("Today · 1 min", self.last["labels"])
+        self.step(OTHER)
+        self.play(OTHER, 0, 20000)
+        self.press("Top artists", {**OTHER, "position": 20000})
+        self.assertIn("1. Band (1)", self.last["note"])
+        self.assertNotIn("Someone", self.last["note"])
+        self.play(SONG, 0, 30000)
+        self.press("Top tracks", {**SONG, "position": 30000})
+        self.assertIn("1. Song (2)", self.last["note"])
+        self.load("Listening Stats", OTHER)
+        self.press("Clear statistics", OTHER)
+        self.press("Top tracks", OTHER)
+        self.assertIn("1. Song (2)", self.last["note"])
+        self.press("Clear statistics", OTHER)
+        self.press("Top tracks", OTHER)
+        self.assertIn("Play a track", self.last["note"])
+
+    def test_resume_long(self):
+        show = {**SONG, "title": "Podcast", "duration": 3600000}
+        self.load("Resume Long Tracks", {**show, "position": 0})
+        self.step({**show, "position": 1200000})
+        self.step(OTHER)
+        self.assertEqual(self.step({**show, "position": 0}), [])
+        self.assertEqual(self.step({**show, "position": 1000}), seek(1197))
+        self.assertEqual(self.step({**show, "position": 1000}), [])
+        self.assertEqual(self.step({**show, "position": 1198000}), [])
+        self.assertEqual(self.press("Start from the beginning", {**show, "position": 1199000}), seek(0))
+        self.step(OTHER)
+        self.step({**show, "position": 0})
+        self.assertEqual(self.step({**show, "position": 1000}), [])
+
+    def test_resume_long_forgets_finished_and_short_tracks(self):
+        show = {**SONG, "title": "Podcast", "duration": 3600000}
+        self.load("Resume Long Tracks", {**show, "position": 0})
+        self.step({**show, "position": 1200000})
+        self.step({**show, "position": 3580000})
+        self.step({**SONG, "position": 90000})
+        for state in (show, SONG):
+            self.step(OTHER)
+            self.step({**state, "position": 0})
+            self.assertEqual(self.step({**state, "position": 1000}), [])
+
+    def test_fresh_only(self):
+        self.load("Fresh Only", {**SONG, "position": 0})
+        self.play(SONG, 0, 35000)
+        self.step(OTHER)
+        self.assertEqual(self.step({**SONG, "position": 0}), [])
+        self.step(OTHER)
+        self.press("Fresh only · off", OTHER)
+        self.assertEqual(self.step({**SONG, "position": 0}), NEXT)
+        self.assertEqual(self.step({**SONG, "position": 500}), [])
+        self.assertEqual(self.step(OTHER), [])
+        self.wait(25 * 3600)
+        self.assertEqual(self.step({**SONG, "position": 0}), [])
+
+    def test_fresh_only_gives_up_on_a_familiar_playlist(self):
+        self.load("Fresh Only", OTHER)
+        songs = [{**SONG, "title": f"T{i}", "position": 0} for i in range(11)]
+        for song in songs:
+            self.step(song)
+            self.play(song, 0, 35000)
+        self.step(OTHER)
+        self.press("Fresh only · off", OTHER)
+        self.assertEqual([self.step(song) for song in songs], [NEXT] * 10 + [[]])
+        self.assertIn("Fresh only · off", self.last["labels"])

@@ -9,12 +9,22 @@ window.AquaTuneSDK = function ({client, mode, pages, Player, Item, storage, seek
   const features = new Set(["player", "events", "settings", "ui.button", "notify"]);
   if (mode !== "native") features.add("dom");
   if (pages) features.add("ui.page");
-  const supports = feature => features.has(feature);
+  const repeatModes = ["off", "context", "track"];
+  // These depend on what the connected player reports, not only on the host.
+  function supports(feature) {
+    const s = state();
+    if (feature === "player.like") return typeof s.saved === "boolean";
+    if (feature === "player.modes") return typeof s.shuffle === "boolean" && repeatModes.includes(s.repeat);
+    return features.has(feature);
+  }
   function snapshot() {
     const s = state();
     return {
       track: s.title ? {title:s.title, artist:s.artist || "", album:s.album || "", uri:s.uri || ""} : null,
-      playing: !!s.playing, positionMs: s.position || 0, durationMs: s.duration || 0, volume: s.volume ?? 0
+      playing: !!s.playing, positionMs: s.position || 0, durationMs: s.duration || 0, volume: s.volume ?? 0,
+      liked: s.title && typeof s.saved === "boolean" ? s.saved : null,
+      shuffle: typeof s.shuffle === "boolean" ? s.shuffle : null,
+      repeat: repeatModes.includes(s.repeat) ? s.repeat : null
     };
   }
   const player = Object.freeze({
@@ -28,6 +38,19 @@ window.AquaTuneSDK = function ({client, mode, pages, Player, Item, storage, seek
     setVolume(level) {
       if (!Number.isFinite(level)) throw TypeError("Expected volume between 0 and 1");
       Player.setVolume(level);
+    },
+    setLiked(liked) {
+      if (!supports("player.like")) throw Error("player.like unavailable in this client");
+      if (state().title && !!liked !== state().saved) Player.toggleHeart();
+    },
+    setShuffle(on) {
+      if (!supports("player.modes")) throw Error("player.modes unavailable in this client");
+      if (!!on !== state().shuffle) Player.setShuffle(!!on);
+    },
+    setRepeat(value) {
+      if (!repeatModes.includes(value)) throw TypeError("Expected off, context or track");
+      if (!supports("player.modes")) throw Error("player.modes unavailable in this client");
+      if (value !== state().repeat) Player.setRepeat(repeatModes.indexOf(value));
     }
   });
   function settings(id) {
